@@ -83,7 +83,7 @@ The report imports `from src.<module> import ...` with `execute-dir: project`, t
 | matplotlib | seaborn; Plotly; Altair | Full control, PNGs for the README, one theme for every figure | No interactivity, which the question does not need |
 | Mermaid for the pipeline diagram | A drawn image | Plain text in git; renders on GitHub and in Quarto | Limited styling |
 | NumPy `lstsq` for the prediction models | statsmodels; scikit-learn; gradient boosting | Transparent, in course scope, and gives the condition number directly | No built-in standard errors (the state bootstrap covers that). Boosting was rejected: about 3,800 rows, a handful of features, and the question is persistence, not maximum accuracy |
-| Ruff, mypy, pytest, GitHub Actions | No checks; tox or nox | Standard tools; lint, types and tests run on every push, and CI also renders the report and checks the figures are unchanged | mypy runs in strict mode only on `config`, `resample`, `inference` and `predict`, where the types carry the most meaning |
+| Ruff, mypy, pytest, GitHub Actions | No checks; tox or nox | Standard tools; lint, types and tests run on every push, and CI also renders the report and checks the figures are unchanged | Every module in `src/` passes mypy in strict mode; tests are checked with the standard settings, since strict typing of fixtures adds noise without catching bugs |
 
 ## Testing approach
 

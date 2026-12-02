@@ -61,7 +61,7 @@ disallow_untyped_defs = true
 check_untyped_defs = true
 no_implicit_optional = true
 
-# Strict on the modules whose correctness the conclusions rest on.
+# Every module in src/ is checked in strict mode; tests use the settings above.
 [[tool.mypy.overrides]]
-module = ["src.config", "src.resample", "src.inference", "src.predict"]
+module = ["src.*"]
 strict = true
