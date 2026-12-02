@@ -11,6 +11,7 @@ from src.inference import (
     change_bootstrap,
     primary_analysis,
     sensitivity_rows,
+    state_clustered_median,
     threshold_reading,
     tier_contrast,
     tier_subgroups,
@@ -157,3 +158,12 @@ def test_tier_subgroups_cover_all_and_each_tier() -> None:
 )
 def test_threshold_reading(interval: tuple[float, float], reading: str) -> None:
     assert threshold_reading(interval, CONFIG) == reading
+
+
+def test_state_clustered_median_uses_every_state_and_the_observed_median() -> None:
+    matched = _matched().assign(state=["AZ", "AZ", "NM", "NM", "UT", "UT"] * 2)
+    result = state_clustered_median(matched, CONFIG)
+    assert result.estimate == matched["change_min"].median()
+    assert len(result.replicates) == CONFIG.n_bootstrap
+    # Every replicate is a median of whole-minute changes: on the half-minute lattice.
+    assert np.all(result.replicates * 2 == np.round(result.replicates * 2))

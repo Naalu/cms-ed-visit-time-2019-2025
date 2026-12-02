@@ -20,6 +20,7 @@ from src.resample import (
     PermutationResult,
     bootstrap,
     bootstrap_difference,
+    cluster_bootstrap_median,
     mean_of_rows,
     median_of_rows,
     permutation_test,
@@ -302,6 +303,27 @@ def tier_subgroups(
         for tier in config.tier_levels
     ]
     return [SubgroupResult("all matched", primary), *tiers]
+
+
+def state_clustered_median(
+    matched: pd.DataFrame, config: AnalysisConfig
+) -> BootstrapResult:
+    """median(d) with an interval from resampling whole states.
+
+    An addition to the plan (logged in ANALYSIS_PLAN.md): hospitals in the
+    same state share payers, policy and labor markets, so resampling states
+    shows how much the hospital-level interval understates uncertainty.
+    """
+    states = pd.factorize(matched["state"])[0].astype(np.int64)
+    return cluster_bootstrap_median(
+        matched["change_min"].to_numpy(dtype=np.float64),
+        states,
+        name="median(d), states resampled",
+        n_bootstrap=config.n_bootstrap,
+        rng=task_rng(config.seed, "primary state clusters"),
+        level=config.ci_level,
+        n_batches=config.n_mc_batches,
+    )
 
 
 def threshold_reading(interval: tuple[float, float], config: AnalysisConfig) -> str:

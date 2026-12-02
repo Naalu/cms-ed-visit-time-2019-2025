@@ -454,3 +454,55 @@ def order_statistic_interval(values: FloatArray, level: float) -> tuple[float, f
     if k == 0:
         raise ValueError(f"n = {n} is too small for a {level:.0%} interval")
     return float(ordered[k - 1]), float(ordered[n - k])
+
+
+def cluster_bootstrap_median(
+    values: FloatArray,
+    clusters: NDArray[np.int64],
+    *,
+    name: str,
+    n_bootstrap: int,
+    rng: np.random.Generator,
+    level: float = 0.95,
+    n_batches: int = 10,
+) -> BootstrapResult:
+    """Bootstrap the median by resampling whole clusters (for example, states).
+
+    Each draw picks as many clusters as there are, with replacement, and
+    takes the median of every value in the picked clusters (a cluster
+    picked twice counts twice). Correlation within a cluster is kept, so
+    the interval is wider than a unit-level bootstrap when units in the
+    same cluster move together.
+
+    Notes
+    -----
+    The median of the resample is computed as a weighted median over the
+    sorted values, with each value weighted by how many times its cluster
+    was drawn. For an even total the two middle values are averaged, which
+    matches ``numpy.median`` on the expanded sample.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    clusters = np.asarray(clusters, dtype=np.int64)
+    if values.shape != clusters.shape or np.isnan(values).any():
+        raise ValueError("values and clusters must match and values must not be NaN")
+    if n_bootstrap % n_batches != 0:
+        raise ValueError("n_bootstrap must be a multiple of n_batches")
+    order = np.argsort(values, kind="stable")
+    sorted_values = values[order]
+    _, cluster_index = np.unique(clusters[order], return_inverse=True)
+    n_clusters = int(cluster_index.max()) + 1
+    batch_size = n_bootstrap // n_batches
+    replicates = np.empty(n_bootstrap)
+    for batch in range(n_batches):
+        picks = rng.integers(0, n_clusters, size=(batch_size, n_clusters))
+        times_drawn = np.stack([np.bincount(p, minlength=n_clusters) for p in picks])
+        weights = times_drawn[:, cluster_index]  # (batch, n) weight of each value
+        cumulative = np.cumsum(weights, axis=1)
+        total = cumulative[:, -1]
+        lower_position = (total - 1) // 2  # 0-based positions in the expanded sample
+        upper_position = total // 2
+        lower = (cumulative > lower_position[:, None]).argmax(axis=1)
+        upper = (cumulative > upper_position[:, None]).argmax(axis=1)
+        block = slice(batch * batch_size, (batch + 1) * batch_size)
+        replicates[block] = (sorted_values[lower] + sorted_values[upper]) / 2
+    return _make_result(name, float(np.median(values)), replicates, level, n_batches)

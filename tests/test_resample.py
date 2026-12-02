@@ -15,6 +15,7 @@ from src.resample import (
     batch_summary,
     bootstrap,
     bootstrap_difference,
+    cluster_bootstrap_median,
     mean_of_rows,
     median_of_rows,
     order_statistic_interval,
@@ -271,3 +272,41 @@ def test_order_statistic_interval_rejects_tiny_samples() -> None:
     # n = 5: P(B <= 0) = 1/32 = 0.031 > 0.025, so no 95% interval exists.
     with pytest.raises(ValueError, match="too small"):
         order_statistic_interval(np.arange(5.0), 0.95)
+
+
+def test_cluster_bootstrap_median_matches_expanded_samples() -> None:
+    rng_data = task_rng(0, "cluster data")
+    values = rng_data.integers(0, 50, 40).astype(float)
+    clusters = rng_data.integers(0, 6, 40)
+    result = cluster_bootstrap_median(
+        values, clusters, name="m", n_bootstrap=20, rng=task_rng(0, "cl"), n_batches=2
+    )
+    # Reference: redraw the same clusters and take numpy's median of the
+    # expanded sample (a cluster drawn twice contributes its values twice).
+    reference_rng = task_rng(0, "cl")
+    labels = np.unique(clusters)
+    expected = []
+    for _ in range(2):
+        picks = reference_rng.integers(0, len(labels), size=(10, len(labels)))
+        for row in picks:
+            sample = np.concatenate([values[clusters == labels[k]] for k in row])
+            expected.append(np.median(sample))
+    assert result.replicates.tolist() == expected
+    assert result.estimate == np.median(values)
+
+
+def test_cluster_bootstrap_with_singleton_clusters_is_the_ordinary_bootstrap() -> None:
+    values = task_rng(1, "s").normal(0, 1, 30)
+    clustered = cluster_bootstrap_median(
+        values,
+        np.arange(30),
+        name="m",
+        n_bootstrap=40,
+        rng=task_rng(1, "x"),
+        n_batches=2,
+    )
+    ordinary = bootstrap(
+        values, {"m": median_of_rows}, n_bootstrap=40, rng=task_rng(1, "x"), n_batches=2
+    )["m"]
+    # Same draws: each draw picks 30 of 30 singletons with replacement.
+    assert np.allclose(np.sort(clustered.replicates), np.sort(ordinary.replicates))
