@@ -31,6 +31,7 @@ from matplotlib.figure import Figure
 
 from src.config import AnalysisConfig
 from src.describe import MINUS
+from src.inference import ContrastResult, PrimaryResult, SensitivityRow, SubgroupResult
 
 
 @dataclass(frozen=True)
@@ -459,4 +460,335 @@ def plot_paired_scatter(
                 fontsize=8,
                 color=theme.ink_secondary,
             )
+    return figure
+
+
+def interval_text(estimate: float, interval: tuple[float, float]) -> str:
+    """Format an estimate and interval in minutes, e.g. '+15.0 (+14.0 to +16.0)'."""
+    lower, upper = interval
+    return f"{signed(estimate, 1)} ({signed(lower, 1)} to {signed(upper, 1)})"
+
+
+def _band_labels(axis: Axes, config: AnalysisConfig, theme: Theme) -> None:
+    """Short labels for the threshold band and lines, just above the axes."""
+    neg, op = config.negligible_threshold_min, config.operational_threshold_min
+    low, high = axis.get_xlim()
+    for x, text in ((-op, f"{MINUS}{op:g}"), (0.0, f"±{neg:g}"), (op, f"+{op:g}")):
+        if low <= x <= high:
+            axis.annotate(
+                text,
+                xy=(x, 1.0),
+                xycoords=("data", "axes fraction"),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+
+
+def _dot_interval_rows(
+    axis: Axes,
+    labels: Sequence[str],
+    estimates: Sequence[float],
+    intervals: Sequence[tuple[float, float]],
+    theme: Theme,
+    *,
+    highlight_first: bool,
+) -> None:
+    """Draw one dot-and-interval row per estimate, top to bottom, with value text."""
+    y = np.arange(len(labels))[::-1]
+    for row, (yi, estimate, interval) in enumerate(
+        zip(y, estimates, intervals, strict=True)
+    ):
+        color = theme.ink if (highlight_first and row == 0) else theme.blue
+        axis.plot(interval, [yi, yi], color=color, linewidth=2.2, zorder=3)
+        axis.plot(
+            estimate,
+            yi,
+            "o",
+            color=color,
+            markersize=8,
+            markeredgecolor=theme.surface,
+            markeredgewidth=1.5,
+            zorder=4,
+        )
+        axis.annotate(
+            interval_text(estimate, interval),
+            xy=(interval[1], yi),
+            xytext=(8, 0),
+            textcoords="offset points",
+            va="center",
+            fontsize=8.5,
+            color=theme.ink,
+        )
+    axis.set_yticks(y, labels)
+    axis.tick_params(axis="y", length=0)
+    axis.grid(axis="y", visible=False)
+    axis.set_ylim(-0.6, len(labels) - 0.4)
+
+
+def plot_change_by_tier(
+    subgroups: Sequence[SubgroupResult], config: AnalysisConfig, theme: Theme
+) -> Figure:
+    """Draw result R3 (communication figure): median change with 95% intervals.
+
+    One row for all matched hospitals, then one per 2018 volume tier, set
+    against the negligible band and the operational benchmark.
+    """
+    labels = [f"{g.label} (n={g.result.n:,})" for g in subgroups]
+    estimates = [g.result.median.estimate for g in subgroups]
+    intervals = [g.result.median.interval for g in subgroups]
+    upper = max(hi for _, hi in intervals)
+    with theme.activate():
+        figure, axis = plt.subplots(figsize=(theme.width_in, 0.5 * len(labels) + 1.6))
+        _threshold_bands(axis, config, theme)
+        _dot_interval_rows(
+            axis, labels, estimates, intervals, theme, highlight_first=True
+        )
+        axis.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
+        axis.set_xlim(-config.negligible_threshold_min - 2, upper + 14)
+        _band_labels(axis, config, theme)
+        axis.set_xlabel(f"Median change in OP-18b, 2025 {MINUS} 2019 (minutes)")
+        axis.set_title(
+            "The typical hospital's treated-and-released visit got longer",
+            pad=22,
+        )
+    return figure
+
+
+def plot_bootstrap_distribution(primary: PrimaryResult, theme: Theme) -> Figure:
+    """Draw result R4: bootstrap distributions of median(d) and mean(d).
+
+    The median of whole-minute changes can only take half-minute values, so
+    its panel uses 0.5-minute bins centred on the lattice; the mean is
+    continuous and uses 0.1-minute bins. Both panels share the x-axis, so
+    the gap between median and mean (right skew in d) is visible.
+    """
+    panels = (
+        (primary.median, 0.5, "median(d)", True),
+        (primary.mean, 0.1, "mean(d)", False),
+    )
+    lows = [r.replicates.min() for r, _, _, _ in panels]
+    highs = [r.replicates.max() for r, _, _, _ in panels]
+    with theme.activate():
+        figure, axes = plt.subplots(
+            2, 1, figsize=(theme.width_in, 4.6), sharex=True, height_ratios=[1, 1]
+        )
+        for axis, (result, width, title, on_lattice) in zip(axes, panels, strict=True):
+            start = np.floor(min(lows) / width) * width - width / 2
+            edges = np.arange(start, max(highs) + width, width)
+            axis.hist(
+                result.replicates,
+                bins=edges.tolist(),
+                color=theme.blue,
+                edgecolor=theme.surface,
+                linewidth=0.6,
+                zorder=2,
+            )
+            for x in result.interval:
+                axis.axvline(
+                    x, color=theme.ink_secondary, linewidth=1, linestyle=(0, (4, 3))
+                )
+            _label_vline(
+                axis,
+                result.estimate,
+                f"estimate {signed(result.estimate, 1)}",
+                theme.orange,
+                theme,
+            )
+            mc = result.monte_carlo
+            if on_lattice:
+                endpoint_note = (
+                    f"endpoints reproduced in {mc.lower_matches} and "
+                    f"{mc.upper_matches} of {mc.n_batches} batches"
+                )
+            else:
+                lower_mcse, upper_mcse = mc.endpoint_mcse
+                endpoint_note = (
+                    f"endpoint Monte Carlo SEs {lower_mcse:.2f} and {upper_mcse:.2f}"
+                )
+            # Summary above the axes on the right, clear of bars and labels.
+            axis.text(
+                1.0,
+                1.03,
+                f"95% interval {signed(result.interval[0], 1)} to "
+                f"{signed(result.interval[1], 1)} (dashed); SE {result.se:.2f}\n"
+                f"Monte Carlo SE of SE {mc.se_mcse:.3f}; {endpoint_note}",
+                transform=axis.transAxes,
+                ha="right",
+                va="bottom",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+            axis.set_title(title, fontsize=theme.font_size)
+            axis.set_ylim(0, axis.get_ylim()[1] * 1.2)  # headroom for the label
+            axis.set_ylabel("Resamples")
+            axis.yaxis.set_major_formatter(mpl.ticker.StrMethodFormatter("{x:,.0f}"))
+        axes[1].set_xlabel(
+            f"Bootstrap estimate (minutes), "
+            f"{len(primary.median.replicates):,} resamples"
+        )
+        figure.tight_layout()
+    return figure
+
+
+def plot_permutation_and_bootstrap(contrast: ContrastResult, theme: Theme) -> Figure:
+    """Draw result R5: the permutation null and the bootstrap of T, one above the other.
+
+    The null distribution is centred at zero because shuffling labels makes
+    the tiers exchangeable; the bootstrap distribution is centred near the
+    observed T because it resamples each tier as it is. Bins are 0.5
+    minutes wide, matching the lattice of a difference of two medians.
+    """
+    test, boot = contrast.test, contrast.interval
+    values = np.concatenate([test.replicates, boot.replicates])
+    edges = np.arange(np.floor(values.min()) - 0.25, values.max() + 0.75, 0.5)
+    with theme.activate():
+        figure, (top, bottom) = plt.subplots(
+            2, 1, figsize=(theme.width_in, 4.4), sharex=True
+        )
+        top.hist(
+            test.replicates,
+            bins=edges.tolist(),
+            color=theme.blue,
+            edgecolor=theme.surface,
+            linewidth=0.4,
+        )
+        _label_vline(
+            top,
+            test.observed,
+            f"observed T = {signed(test.observed, 1)}",
+            theme.orange,
+            theme,
+        )
+        p_text = "p < 0.0001" if test.p_value < 1e-4 else f"p = {test.p_value:.4f}"
+        # Between the null and the observed line, where there are no bars.
+        top.text(
+            float(np.abs(test.replicates).max()) + 1.0,
+            0.7 * top.get_ylim()[1],
+            f"Labels shuffled {len(test.replicates):,} times;\n"
+            f"{test.n_extreme:,} as or more extreme;\n{p_text}",
+            ha="left",
+            va="top",
+            fontsize=8,
+            color=theme.ink_secondary,
+        )
+        top.set_title(
+            "If tier made no difference (permutation null)", fontsize=theme.font_size
+        )
+        bottom.hist(
+            boot.replicates,
+            bins=edges.tolist(),
+            color=theme.blue,
+            edgecolor=theme.surface,
+            linewidth=0.4,
+        )
+        for x in boot.interval:
+            bottom.axvline(
+                x, color=theme.ink_secondary, linewidth=1, linestyle=(0, (4, 3))
+            )
+        _label_vline(
+            bottom,
+            boot.estimate,
+            f"T = {signed(boot.estimate, 1)}",
+            theme.orange,
+            theme,
+        )
+        bottom.text(
+            0.01,
+            0.95,
+            f"Resampled within each tier\n95% interval {signed(boot.interval[0], 1)} "
+            f"to {signed(boot.interval[1], 1)} (dashed)",
+            transform=bottom.transAxes,
+            va="top",
+            fontsize=8,
+            color=theme.ink_secondary,
+        )
+        bottom.set_title(
+            "How precisely T is estimated (bootstrap)", fontsize=theme.font_size
+        )
+        bottom.set_xlabel(
+            f"T = median change, very high {MINUS} low volume tier (minutes)"
+        )
+        for axis in (top, bottom):
+            axis.set_ylim(0, axis.get_ylim()[1] * 1.2)  # headroom for the labels
+            axis.set_ylabel("Resamples")
+            axis.yaxis.set_major_formatter(mpl.ticker.StrMethodFormatter("{x:,.0f}"))
+            axis.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
+        figure.tight_layout()
+    return figure
+
+
+def plot_sensitivity(
+    primary: PrimaryResult,
+    rows: Sequence[SensitivityRow],
+    contrast: ContrastResult,
+    contrast_without_cah: ContrastResult,
+    config: AnalysisConfig,
+    theme: Theme,
+) -> Figure:
+    """Draw result R6: sensitivity rows beside the primary estimates.
+
+    Left: the lead statistic (median, or mean where the plan's lumpiness
+    rule applies) for the primary analysis and rows B to D, against the
+    threshold bands. Right: the tier contrast T and row A.
+    """
+    # Short row labels; the caption carries each row's description.
+    left_labels = [f"Primary, n={primary.n:,}"]
+    left_results = [primary]
+    for row in rows:
+        left_labels.append(f"{row.row}, n={row.result.n:,}")
+        left_results.append(row.result)
+    left_labels = [
+        label if result.median_leads else f"{label} (mean)"
+        for label, result in zip(left_labels, left_results, strict=True)
+    ]
+    right = [
+        (f"T, n={contrast.n_high:,} vs {contrast.n_low:,}", contrast),
+        (
+            f"A, n={contrast_without_cah.n_high:,} vs {contrast_without_cah.n_low:,}",
+            contrast_without_cah,
+        ),
+    ]
+    with theme.activate():
+        figure, (axis_left, axis_right) = plt.subplots(
+            2,
+            1,
+            figsize=(theme.width_in, 0.5 * (len(left_labels) + len(right)) + 2.4),
+            height_ratios=[len(left_labels), len(right)],
+        )
+        _threshold_bands(axis_left, config, theme)
+        _dot_interval_rows(
+            axis_left,
+            left_labels,
+            [r.lead.estimate for r in left_results],
+            [r.lead.interval for r in left_results],
+            theme,
+            highlight_first=True,
+        )
+        axis_left.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
+        upper = max(r.lead.interval[1] for r in left_results)
+        axis_left.set_xlim(-config.negligible_threshold_min - 2, upper + 14)
+        _band_labels(axis_left, config, theme)
+        axis_left.set_xlabel("Change in OP-18b (minutes)")
+        axis_left.set_title("Change estimate under each sensitivity row", pad=22)
+
+        _dot_interval_rows(
+            axis_right,
+            [label for label, _ in right],
+            [c.interval.estimate for _, c in right],
+            [c.interval.interval for _, c in right],
+            theme,
+            highlight_first=True,
+        )
+        axis_right.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
+        upper_t = max(c.interval.interval[1] for _, c in right)
+        axis_right.set_xlim(-2, upper_t + 14)
+        axis_right.set_xlabel(
+            f"T = median change, very high {MINUS} low tier (minutes)"
+        )
+        axis_right.set_title("Tier contrast", fontsize=theme.font_size)
+        figure.tight_layout()
     return figure

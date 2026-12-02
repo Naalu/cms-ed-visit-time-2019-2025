@@ -19,14 +19,25 @@ from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 
 from src.config import AnalysisConfig
+from src.inference import (
+    primary_analysis,
+    sensitivity_rows,
+    tier_contrast,
+    tier_subgroups,
+)
 from src.plots import (
     SCHEMATIC_BEFORE_MIN,
     SCHEMATIC_CHANGE_MIN,
     Theme,
+    interval_text,
     plot_attrition_funnel,
+    plot_bootstrap_distribution,
+    plot_change_by_tier,
     plot_change_histogram,
     plot_estimand_schematic,
     plot_paired_scatter,
+    plot_permutation_and_bootstrap,
+    plot_sensitivity,
     save_figure,
     signed,
 )
@@ -149,3 +160,59 @@ def test_paired_scatter_counts_clipped_points_exactly() -> None:
     notes = " ".join(text.get_text() for text in figure.texts)
     assert plotted == 4 * 30 - 1
     assert "1 beyond 150 min" in notes
+
+
+SMALL = AnalysisConfig(n_bootstrap=200, n_permutation=200, n_mc_batches=2)
+
+
+def _matched_for_inference() -> pd.DataFrame:
+    table = _matched()
+    return table.assign(
+        is_critical_access=np.arange(len(table)) % 3 == 0,
+        op18b_2018_min=table["op18b_2019_min"] - 2,
+        has_short_period_footnote=False,
+        sample_at_least_100=True,
+    )
+
+
+def test_interval_text_uses_signed_one_decimal_values() -> None:
+    assert interval_text(15.0, (14.0, 16.0)) == "+15.0 (+14.0 to +16.0)"
+    assert interval_text(-2.5, (-4.0, -1.0)).startswith("\u22122.5")
+
+
+def test_change_by_tier_draws_one_row_per_group(tmp_path: Path) -> None:
+    groups = tier_subgroups(_matched_for_inference(), SMALL)
+    figure = plot_change_by_tier(groups, SMALL, THEME)
+    labels = [t.get_text() for t in figure.axes[0].get_yticklabels()]
+    assert labels[0].startswith("all matched") and len(labels) == 5
+    values = [t.get_text() for t in figure.axes[0].texts]
+    first = groups[0].result.median
+    assert interval_text(first.estimate, first.interval) in values
+    _saves(figure, tmp_path)
+
+
+def test_bootstrap_distribution_counts_every_replicate(tmp_path: Path) -> None:
+    primary = primary_analysis(_matched_for_inference(), SMALL)
+    figure = plot_bootstrap_distribution(primary, THEME)
+    for axis in figure.axes:
+        (bars,) = [c for c in axis.containers if isinstance(c, BarContainer)]
+        assert sum(bar.get_height() for bar in bars.patches) == SMALL.n_bootstrap
+    _saves(figure, tmp_path)
+
+
+def test_permutation_figure_and_sensitivity_forest_render(tmp_path: Path) -> None:
+    matched = _matched_for_inference()
+    contrast = tier_contrast(matched, SMALL)
+    without = tier_contrast(matched, SMALL, exclude_critical_access=True)
+    figure = plot_permutation_and_bootstrap(contrast, THEME)
+    for axis in figure.axes:
+        (bars,) = [c for c in axis.containers if isinstance(c, BarContainer)]
+        assert sum(bar.get_height() for bar in bars.patches) == 200
+    _saves(figure, tmp_path)
+
+    primary = primary_analysis(matched, SMALL)
+    rows = sensitivity_rows(matched, matched, SMALL)
+    forest = plot_sensitivity(primary, rows, contrast, without, SMALL, THEME)
+    labels = [t.get_text() for t in forest.axes[0].get_yticklabels()]
+    assert len(labels) == 1 + len(rows)
+    _saves(forest, tmp_path)
