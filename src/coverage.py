@@ -148,6 +148,33 @@ def clopper_pearson(k: int, n: int, level: float) -> tuple[float, float]:
     return lower, upper
 
 
+def sign_test_exact_misses(population: FloatArray, level: float) -> tuple[float, float]:
+    """Exact miss probabilities of the sign-test interval on a finite population.
+
+    Samples of size n are drawn with replacement from ``population`` (size
+    n), and the interval is [x_(k), x_(n-k+1)] with k chosen as in
+    ``order_statistic_interval``. It misses below the population median m
+    when x_(n-k+1) < m, that is when fewer than k sample values are >= m,
+    and misses above when fewer than k are <= m. Both counts are binomial,
+    so no simulation is needed.
+
+    An addition after E3's results (logged in ANALYSIS_PLAN.md): it shows
+    what the simulation's sign-test coverage estimates.
+
+    Returns
+    -------
+    miss_below, miss_above
+    """
+    values = np.asarray(population, dtype=np.float64)
+    n = len(values)
+    median = float(np.median(values))
+    # order_statistic_interval on 0, 1, ..., n-1 returns (k - 1, n - k).
+    k = int(order_statistic_interval(np.arange(n, dtype=np.float64), level)[0]) + 1
+    miss_below = binomial_cdf(k - 1, n, float(np.mean(values >= median)))
+    miss_above = binomial_cdf(k - 1, n, float(np.mean(values <= median)))
+    return miss_below, miss_above
+
+
 def summarize_coverage(
     intervals: pd.DataFrame, truths: dict[str, float], level: float
 ) -> pd.DataFrame:

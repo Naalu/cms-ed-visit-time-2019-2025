@@ -269,3 +269,5 @@ The primary estimate, its interval and its reading; the matched set; the thresho
    - the "very high" 2018 tier (687 reporters, 7 lost) joins "high" (611 reporters, 16 lost).
 
    After merging, the smallest count of lost hospitals in any level is 23.
+
+2. **E3, exact sign-test coverage (an addition after the results).** The simulated coverage on the jittered population came out below 95% for both methods. The sign test's coverage on a finite population can be computed exactly from two binomial probabilities, so the extensions page reports it beside the simulation for both populations. The simulation and its reported results are unchanged.

@@ -14,6 +14,7 @@ from src.coverage import (
     clopper_pearson,
     jittered,
     paired_coverage,
+    sign_test_exact_misses,
     simulate_intervals,
     summarize_coverage,
 )
@@ -122,3 +123,30 @@ def test_simulation_rejects_populations_of_different_sizes() -> None:
             {"A": np.arange(10.0), "B": np.arange(11.0)},
             n_samples=1, n_bootstrap=10, level=0.95, rng=task_rng(0, "x"),
         )  # fmt: skip
+
+
+def test_exact_sign_test_misses_match_a_brute_force_simulation() -> None:
+    from src.resample import order_statistic_interval
+
+    population = task_rng(2, "exact").integers(0, 6, size=41).astype(float)  # ties
+    below, above = sign_test_exact_misses(population, 0.95)
+    rng = task_rng(2, "brute")
+    median = float(np.median(population))
+    draws = 20_000
+    hits_below = hits_above = 0
+    for _ in range(draws):
+        lower, upper = order_statistic_interval(
+            population[rng.integers(0, 41, 41)], 0.95
+        )
+        hits_below += upper < median
+        hits_above += lower > median
+    se = 3 * np.sqrt(0.05 / draws)  # generous: about three standard errors
+    assert abs(hits_below / draws - below) < se
+    assert abs(hits_above / draws - above) < se
+
+
+def test_exact_sign_test_coverage_is_at_least_nominal_without_ties() -> None:
+    population = task_rng(3, "cont").normal(0, 1, size=501)
+    below, above = sign_test_exact_misses(population, 0.95)
+    assert 1 - below - above >= 0.95
+    assert below == pytest.approx(above, rel=1e-9)  # symmetric without ties
