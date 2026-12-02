@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Jupyter / Quarto working files
+.ipynb_checkpoints/
+.quarto/
+report/*_files/
+report/.jupyter_cache/
+
+# Full CMS archive zips are large and reproducible from manifest URLs.
+# Only the filtered extracts in data/raw/ are committed.
+data/cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

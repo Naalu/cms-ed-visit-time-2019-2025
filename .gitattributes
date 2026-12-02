@@ -1,0 +1,7 @@
+# Raw extracts are checksummed in data/raw/manifest.json. Store them byte for
+# byte so a checkout on any OS reproduces the recorded SHA-256.
+data/raw/** -text
+
+# Binary outputs
+*.png binary
+*.gif binary

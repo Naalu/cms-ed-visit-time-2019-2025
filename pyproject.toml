@@ -1,0 +1,67 @@
+[project]
+name = "cms-ed-visit-time-2019-2025"
+version = "0.1.0"
+description = "Change in treated-and-released ED visit time (CMS OP-18b) at reporting hospitals, 2019 to 2025: a pre-specified, bootstrap-based, reproducible analysis."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "matplotlib>=3.8",
+    "pillow>=10.0",
+    "requests>=2.31",
+    "jupyter>=1.0",
+    "ipykernel>=6.29",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "pandas-stubs>=2.2",
+    "types-requests>=2.31",
+]
+
+[tool.uv]
+# Analysis project, not an installable package. The report imports
+# `from src.<module> import ...` with Quarto's `execute-dir: project`, the
+# course convention; see DESIGN.md ("Why src/ is not an installed package").
+package = false
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/F: pyflakes + pycodestyle; I: import order; UP: modern syntax; B: bugbear
+# (likely bugs); D: docstrings (NumPy convention); NPY: NumPy-specific rules;
+# PD: pandas-vet; RUF: ruff's own rules.
+select = ["E", "F", "I", "UP", "B", "D", "NPY", "PD", "RUF"]
+ignore = [
+    "D105",  # magic-method docstrings add little
+    "D107",  # __init__ is documented on the class
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]  # test names describe the behaviour under test
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+
+# Strict on the modules whose correctness the conclusions rest on.
+[[tool.mypy.overrides]]
+module = ["src.config", "src.resample", "src.predict"]
+strict = true
