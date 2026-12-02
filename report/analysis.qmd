@@ -859,10 +859,18 @@ display_table(sensitivity_table)
 
 ```{python}
 #| label: fig-sensitivity
-#| fig-cap: "Result R6: the change estimate under each sensitivity row (top) and the tier contrast with and without critical access hospitals (bottom), with 95% bootstrap intervals. B: 2018 to 2019 for all hospitals usable in both years, and for the matched set; C: no footnote 3 in either year; D: at least 100 charts in both years; A: T without critical access hospitals. All rows show medians."
+#| fig-cap: "Result R6: the change estimate under each sensitivity row (top) and the tier contrast with and without critical access hospitals (bottom), with 95% bootstrap intervals. 'Primary, states resampled': the primary estimate with whole states drawn instead of hospitals; B: 2018 to 2019 for all hospitals usable in both years, and for the matched set; C: no footnote 3 in either year; D: at least 100 charts in both years; A: T without critical access hospitals. All rows show medians."
 #| fig-alt: "Forest plot. The primary estimate and rows C and D all sit near plus 15 minutes. Both pre-period rows B sit near plus 2 minutes, inside the negligible band. The tier contrast is plus 11 overall and plus 8 without critical access hospitals; both intervals exclude zero."
 save_figure(
-    plot_sensitivity(primary, sensitivity, contrast, contrast_without_cah, config, theme),
+    plot_sensitivity(
+        primary,
+        sensitivity,
+        contrast,
+        contrast_without_cah,
+        config,
+        theme,
+        clustered=clustered,
+    ),
     config.figures_dir / "r6_sensitivity.png",
 );
 ```
