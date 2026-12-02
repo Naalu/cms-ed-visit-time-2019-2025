@@ -99,20 +99,21 @@ The estimand is the median of each hospital's own change, d = 2025 − 2019. Its
 
 | Path | Contents |
 |---|---|
-| `ANALYSIS_PLAN.md` | Pre-specified estimand, rules and methods (tag `plan-v1`), with a log of deviations |
+| `ANALYSIS_PLAN.md` | Pre-specified estimand, rules and methods (tag `plan-v1`), the post-grade extensions (tag `plan-v2`), and a log of deviations for each |
 | `DESIGN.md` | Stage contracts, module split, random streams, technology choices and trade-offs |
 | `data/raw/` | Committed CMS extracts and `manifest.json` |
 | `data/processed/` | `analysis.csv`, one row per matched hospital (written by the render) |
+| `data/extensions/` | The 2021 and 2023 extracts with their own manifest, and the E3 simulation output |
 | `sql/` | Staging schema, pivot/join, attrition |
-| `src/` | `config`, `acquire`, `clean`, `validate`, `describe`, `resample`, `inference`, `predict`, `plots`, `animate`, `pipeline` |
+| `src/` | `config`, `acquire`, `clean`, `validate`, `describe`, `resample`, `inference`, `predict`, `plots`, `animate`, `pipeline`; for the extensions, `trajectory`, `ipw`, `coverage`, `extension_plots` |
 | `tests/` | pytest suite, one file per module |
-| `report/` | Quarto source |
-| `docs/` | Rendered report |
+| `report/` | Quarto source: `analysis.qmd` (graded) and `extensions.qmd` |
+| `docs/` | Rendered pages |
 | `figures/` | PNG figures written by the render; `figures/animations/` holds the three GIFs (built with `uv run python -m src.animate`, not at render) and a still of each |
 
 ## Tests and CI
 
-`uv run pytest` runs about 200 tests in about 10 seconds. Expected values are worked out by hand or from theory before the code runs against them: exact enumeration for the permutation test, the closed-form plug-in SE for the bootstrap, exact binomial tables for the sign-test interval, and small hand-built hospital tables for every data rule. GitHub Actions runs Ruff (lint and format), mypy and pytest on every push, then renders the report from scratch and fails if any figure or the analysis table changes.
+`uv run pytest` runs about 270 tests in about 15 seconds. Expected values are worked out by hand or from theory before the code runs against them: exact enumeration for the permutation test, the closed-form plug-in SE for the bootstrap, exact binomial tables for the sign-test interval, and small hand-built hospital tables for every data rule. GitHub Actions runs Ruff (lint and format), mypy and pytest on every push, then renders the report from scratch and fails if any figure or the analysis table changes.
 
 ## How this project was built
 
