@@ -7,11 +7,15 @@ from datetime import date
 import pytest
 
 from src.config import (
+    EXTENSION_SNAPSHOTS,
     AnalysisConfig,
     DataSourceConfig,
+    ExtensionConfig,
     MeasureWindow,
     SnapshotRole,
 )
+
+EXTENSION_ROLES = {SnapshotRole.OUTCOME_2021, SnapshotRole.OUTCOME_2023}
 
 
 def test_default_config_is_valid_and_matches_plan() -> None:
@@ -49,11 +53,45 @@ def test_measure_window_rejects_reversed_dates() -> None:
 
 
 def test_every_role_has_exactly_one_snapshot() -> None:
+    # Graded roles live in the default source and plan-v2 roles in the
+    # extension source; no role and no release appears in both.
     source = DataSourceConfig()
-    roles = [spec.role for spec in source.snapshots]
-    assert sorted(roles) == sorted(SnapshotRole)
-    for role in SnapshotRole:
+    extension = DataSourceConfig(snapshots=EXTENSION_SNAPSHOTS)
+    graded_roles = [spec.role for spec in source.snapshots]
+    assert sorted(graded_roles) == sorted(set(SnapshotRole) - EXTENSION_ROLES)
+    assert {spec.role for spec in extension.snapshots} == EXTENSION_ROLES
+    assert not {s.release_date for s in source.snapshots} & {
+        s.release_date for s in extension.snapshots
+    }
+    for role in graded_roles:
         assert source.snapshot(role).role is role
+    with pytest.raises(KeyError):
+        source.snapshot(SnapshotRole.OUTCOME_2021)
+
+
+def test_extension_releases_are_full_calendar_years() -> None:
+    # Plan-v2, E1: the 2021 and 2023 OP-18b windows are full calendar years.
+    for spec, year in zip(EXTENSION_SNAPSHOTS, (2021, 2023), strict=True):
+        assert spec.op18b_window == MeasureWindow(date(year, 1, 1), date(year, 12, 31))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"early_share_cutoffs": (2 / 3, 1 / 3)},
+        {"early_share_cutoffs": (0.0, 0.5)},
+        {"ipw_truncation_percentiles": (99.0, 1.0)},
+        {"min_ess_fraction": 0.0},
+    ],
+)
+def test_invalid_extension_settings_raise(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        ExtensionConfig(**overrides)  # type: ignore[arg-type]
+
+
+def test_extension_data_live_apart_from_the_graded_data() -> None:
+    assert ExtensionConfig().raw_dir != AnalysisConfig().raw_dir
+    assert ExtensionConfig().manifest_path.parent == ExtensionConfig().raw_dir
 
 
 def test_snapshot_file_names_follow_cms_pattern() -> None:

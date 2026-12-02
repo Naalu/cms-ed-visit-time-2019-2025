@@ -35,6 +35,12 @@ class SnapshotRole(StrEnum):
     TIER_2018 = "tier_2018"
     """Calendar-2018 ED volume tier (EDV), fixed before the baseline year."""
 
+    OUTCOME_2021 = "outcome_2021"
+    """Calendar-2021 OP-18b values (plan-v2 extension E1 only)."""
+
+    OUTCOME_2023 = "outcome_2023"
+    """Calendar-2023 OP-18b values (plan-v2 extension E1 only)."""
+
 
 @dataclass(frozen=True)
 class MeasureWindow:
@@ -140,6 +146,27 @@ DEFAULT_SNAPSHOTS: tuple[SnapshotSpec, ...] = (
         release_date=date(2020, 1, 4),
         op18b_window=_window("2018-04-01", "2019-03-31"),
         edv_window=_window("2018-01-01", "2018-12-31"),
+    ),
+)
+
+
+# Plan-v2 extensions (ANALYSIS_PLAN.md, "Extensions after the course
+# deadline"). Each is the only archive release whose OP-18b window is the
+# full calendar year; windows and row counts were read before the plan-v2
+# tag. Kept apart from DEFAULT_SNAPSHOTS so the graded pipeline never reads
+# them.
+EXTENSION_SNAPSHOTS: tuple[SnapshotSpec, ...] = (
+    SnapshotSpec(
+        role=SnapshotRole.OUTCOME_2021,
+        release_date=date(2022, 10, 6),
+        op18b_window=_window("2021-01-01", "2021-12-31"),
+        edv_window=_window("2020-01-01", "2020-12-31"),
+    ),
+    SnapshotSpec(
+        role=SnapshotRole.OUTCOME_2023,
+        release_date=date(2024, 10, 30),
+        op18b_window=_window("2023-01-01", "2023-12-31"),
+        edv_window=_window("2022-01-01", "2022-12-31"),
     ),
 )
 
@@ -258,4 +285,58 @@ class AnalysisConfig:
     @property
     def manifest_path(self) -> Path:
         """Location of the provenance manifest for the raw extracts."""
+        return self.raw_dir / "manifest.json"
+
+
+@dataclass(frozen=True)
+class ExtensionConfig:
+    """Settings for the plan-v2 extensions (mirrors ANALYSIS_PLAN.md, plan-v2).
+
+    Settings shared with the graded analysis (seed, the 10,000-resample
+    bootstrap, batches, interval level, thresholds) come from
+    :class:`AnalysisConfig`; only what plan-v2 adds lives here.
+
+    Notes
+    -----
+    Changing any value here after the ``plan-v2`` tag is a deviation from
+    the plan and must be logged.
+    """
+
+    raw_dir: Path = field(default_factory=lambda: Path("data/extensions/raw"))
+    processed_dir: Path = field(
+        default_factory=lambda: Path("data/extensions/processed")
+    )
+    figures_dir: Path = field(default_factory=lambda: Path("figures/extensions"))
+
+    early_share_cutoffs: tuple[float, float] = (1 / 3, 2 / 3)
+    """E1: cutoffs for S, the share of the 2019-2025 change present by 2021."""
+
+    n_ipw_bootstrap: int = 2_000
+    """E2: resamples, each refitting the propensity model."""
+    ipw_truncation_percentiles: tuple[float, float] = (1.0, 99.0)
+    max_weighted_smd: float = 0.1
+    """E2: above this |SMD| for any covariate the row is "not balanced"."""
+    min_ess_fraction: float = 0.5
+    """E2: below this share of the matched set the row is "not balanced"."""
+
+    n_coverage_samples: int = 1_000
+    """E3: simulated samples per population."""
+    n_coverage_bootstrap: int = 2_000
+    """E3: inner bootstrap resamples per simulated sample."""
+
+    def __post_init__(self) -> None:
+        low, high = self.early_share_cutoffs
+        if not 0.0 < low < high < 1.0:
+            raise ValueError("early_share_cutoffs must satisfy 0 < low < high < 1")
+        low, high = self.ipw_truncation_percentiles
+        if not 0.0 <= low < high <= 100.0:
+            raise ValueError(
+                "ipw_truncation_percentiles must be increasing in [0, 100]"
+            )
+        if not 0.0 < self.min_ess_fraction <= 1.0:
+            raise ValueError("min_ess_fraction must be in (0, 1]")
+
+    @property
+    def manifest_path(self) -> Path:
+        """Location of the provenance manifest for the extension extracts."""
         return self.raw_dir / "manifest.json"

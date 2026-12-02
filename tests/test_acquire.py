@@ -426,3 +426,28 @@ def test_manifest_round_trip_and_comparison(fake_archive: Path, tmp_path: Path) 
         f"missing from new run: {r.extract_file}" for r in records[1:]
     )
     assert compare_with_manifest(records, None) == ["no committed manifest"]
+
+
+def test_extensions_flag_uses_its_own_releases_and_folder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src import acquire
+    from src.config import EXTENSION_SNAPSHOTS, AnalysisConfig, ExtensionConfig
+
+    calls: list[tuple[DataSourceConfig, AnalysisConfig]] = []
+
+    def fake_acquire_all(
+        source: DataSourceConfig, config: AnalysisConfig, *, update: bool = False
+    ) -> list[acquire.ExtractRecord]:
+        calls.append((source, config))
+        return []
+
+    monkeypatch.setattr(acquire, "acquire_all", fake_acquire_all)
+    acquire.main(["--extensions"])
+    acquire.main([])
+    (ext_source, ext_config), (source, config) = calls
+    assert ext_source.snapshots == EXTENSION_SNAPSHOTS
+    assert ext_config.manifest_path == ExtensionConfig().manifest_path
+    # Without the flag, the graded releases and folder are untouched.
+    assert source.snapshots == DataSourceConfig().snapshots
+    assert config.raw_dir == AnalysisConfig().raw_dir

@@ -2,8 +2,9 @@
 
 Usage (from the repository root)::
 
-    uv run python -m src.acquire            # rebuild and verify against the manifest
-    uv run python -m src.acquire --update   # accept changed files and rewrite it
+    uv run python -m src.acquire               # rebuild and verify against the manifest
+    uv run python -m src.acquire --update      # accept changed files and rewrite it
+    uv run python -m src.acquire --extensions  # the same for the plan-v2 releases
 
 The analysis never calls this module. The report reads only the committed
 extracts, so rendering is offline and reproducible. This module exists so a
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import dataclasses
 import hashlib
 import io
 import json
@@ -44,7 +46,14 @@ from typing import Any, Self
 
 import requests
 
-from src.config import AnalysisConfig, DataSourceConfig, MeasureWindow, SnapshotSpec
+from src.config import (
+    EXTENSION_SNAPSHOTS,
+    AnalysisConfig,
+    DataSourceConfig,
+    ExtensionConfig,
+    MeasureWindow,
+    SnapshotSpec,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -654,9 +663,22 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="accept differences from the committed manifest and rewrite it",
     )
+    parser.add_argument(
+        "--extensions",
+        action="store_true",
+        help=(
+            "work on the plan-v2 releases in data/extensions/raw/ instead of "
+            "the graded releases in data/raw/"
+        ),
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    records = acquire_all(DataSourceConfig(), AnalysisConfig(), update=args.update)
+    source, config = DataSourceConfig(), AnalysisConfig()
+    if args.extensions:
+        # Own folder and manifest: the graded manifest is never rewritten.
+        source = DataSourceConfig(snapshots=EXTENSION_SNAPSHOTS)
+        config = dataclasses.replace(config, raw_dir=ExtensionConfig().raw_dir)
+    records = acquire_all(source, config, update=args.update)
     verb = "updated" if args.update else "verified against the manifest"
     for record in records:
         logger.info("%s: %s (%d rows)", verb, record.extract_file, record.n_rows)
