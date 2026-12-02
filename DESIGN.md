@@ -50,6 +50,19 @@ Each stage has a fixed contract:
 | `animate` | The three teaching GIFs, built once and committed | `bootstrap_frames`, `permutation_frames`, `cv_frames`, `write_gif` |
 | `pipeline` | Command-line run of the pipeline and primary analysis, without Quarto | `run` → `PipelineSummary`, `main` |
 
+### Post-grade extensions (plan-v2)
+
+These modules serve `report/extensions.qmd` only; the graded report imports none of them. The 2021 and 2023 releases are configured in `EXTENSION_SNAPSHOTS` with their own roles and live in `data/extensions/raw/` with their own manifest, so the graded pipeline never reads them and the graded manifest is never rewritten. CI fails if the graded report source, analysis table, figures, animations or raw data differ from the `resubmitted` tag.
+
+| Module | Job | Main pieces |
+|---|---|---|
+| `trajectory` | E1: the five-year panel and its trajectory | `staged_op18b_scores`, `trajectory_table`, `trajectory_bootstrap` → `TrajectoryResult`, the two readings |
+| `ipw` | E2: inverse-probability-weighted median with balance checks | `fit_logistic` (Newton's method), `weighted_median`, `ipw_analysis` → `IPWResult` |
+| `coverage` | E3: coverage simulation, run once and committed | `simulate_intervals`, `summarize_coverage`, `clopper_pearson`, `main` |
+| `extension_plots` | The extension page's figures, in the graded theme | `plot_trajectory`, `plot_balance`, `plot_coverage` |
+
+`acquire --extensions` and `acquire --list-new` (E4) extend the existing command, and `resample.bootstrap_rows` resamples hospitals with several values each (a hospital's five years stay together).
+
 `resample` knows nothing about hospitals and `inference` knows nothing about resampling internals. That split keeps the statistics testable against textbook answers (exact enumeration, closed-form standard errors) and keeps the population rules (which hospitals enter the tier contrast, what row C drops) in one place where they can be tested on small hand-made tables.
 
 ## Classes and functions
