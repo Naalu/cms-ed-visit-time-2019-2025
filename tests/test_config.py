@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 import pytest
@@ -76,17 +77,17 @@ def test_extension_releases_are_full_calendar_years() -> None:
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    "make",
     [
-        {"early_share_cutoffs": (2 / 3, 1 / 3)},
-        {"early_share_cutoffs": (0.0, 0.5)},
-        {"ipw_truncation_percentiles": (99.0, 1.0)},
-        {"min_ess_fraction": 0.0},
+        lambda: ExtensionConfig(early_share_cutoffs=(2 / 3, 1 / 3)),
+        lambda: ExtensionConfig(early_share_cutoffs=(0.0, 0.5)),
+        lambda: ExtensionConfig(ipw_truncation_percentiles=(99.0, 1.0)),
+        lambda: ExtensionConfig(min_ess_fraction=0.0),
     ],
 )
-def test_invalid_extension_settings_raise(overrides: dict[str, object]) -> None:
+def test_invalid_extension_settings_raise(make: Callable[[], ExtensionConfig]) -> None:
     with pytest.raises(ValueError):
-        ExtensionConfig(**overrides)  # type: ignore[arg-type]
+        make()
 
 
 def test_extension_data_live_apart_from_the_graded_data() -> None:

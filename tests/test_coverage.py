@@ -94,9 +94,12 @@ def test_paired_counts_by_hand() -> None:
 def test_simulation_shares_draws_across_populations_and_is_reproducible() -> None:
     base = task_rng(0, "pop").normal(15, 20, size=201).round()
     populations = {"A": base, "B": base + 1000.0}
-    kwargs = {"n_samples": 5, "n_bootstrap": 50, "level": 0.95}
-    first = simulate_intervals(populations, rng=task_rng(0, "sim"), **kwargs)  # type: ignore[arg-type]
-    again = simulate_intervals(populations, rng=task_rng(0, "sim"), **kwargs)  # type: ignore[arg-type]
+    first, again = (
+        simulate_intervals(
+            populations, n_samples=5, n_bootstrap=50, level=0.95, rng=task_rng(0, "sim")
+        )
+        for _ in range(2)
+    )
     pd.testing.assert_frame_equal(first, again)
     assert len(first) == 5 * 2 * 2
     # Same indices and inner resamples: B's intervals are A's shifted by 1000.

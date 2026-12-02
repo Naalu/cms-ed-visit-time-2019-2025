@@ -33,13 +33,15 @@ def _scores(rows: list[tuple[int, str, float | None, str]]) -> pd.DataFrame:
 def _matched(values: dict[str, dict[int, float | None]]) -> pd.DataFrame:
     records = []
     for ccn, by_year in values.items():
+        later, earlier = by_year[2025], by_year[2019]
+        assert later is not None and earlier is not None
         records.append(
             {
                 "ccn": ccn,
                 "state": "AZ",
                 "tier_2018": "low",
                 "is_critical_access": False,
-                "change_min": by_year[2025] - by_year[2019],  # type: ignore[operator]
+                "change_min": later - earlier,
                 year_column(2018): by_year.get(2018),
                 year_column(2019): by_year[2019],
                 year_column(2025): by_year[2025],
@@ -166,6 +168,28 @@ def test_bootstrap_recovers_known_steps_and_share() -> None:
 def test_share_is_undefined_when_the_overall_change_is_not_positive() -> None:
     offsets = {2018: 0.0, 2019: 0.0, 2021: 3.0, 2023: 1.0, 2025: 0.0}
     result = trajectory_bootstrap(_shifted_panel(30, offsets), CONFIG, EXTENSION)
+    assert result.early_share is None
+    assert result.early_reading == "the data cannot place when the change arrived"
+
+
+def test_share_is_undefined_when_some_resample_has_no_overall_change() -> None:
+    # Eleven hospitals gain 1 minute by 2025 and ten gain nothing: the
+    # observed median change is +1, but resamples with more zeros than ones
+    # have median 0, where S is undefined.
+    values: dict[str, dict[int, float | None]] = {
+        f"{i:06d}": {
+            2018: 100.0,
+            2019: 100.0,
+            2021: 101.0,
+            2023: 101.0,
+            2025: 101.0 if i < 11 else 100.0,
+        }
+        for i in range(21)
+    }
+    table = trajectory_table(_matched(values), _scores_from(values))
+    result = trajectory_bootstrap(table, CONFIG, EXTENSION)
+    assert result.changes[2025].estimate == 1.0
+    assert (result.changes[2025].replicates <= 0).any()
     assert result.early_share is None
     assert result.early_reading == "the data cannot place when the change arrived"
 
