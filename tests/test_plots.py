@@ -226,7 +226,8 @@ def test_permutation_figure_and_sensitivity_forest_render(tmp_path: Path) -> Non
         primary, rows, contrast, without, SMALL, THEME, clustered=primary.median
     )
     labels = [t.get_text() for t in with_clusters.axes[0].get_yticklabels()]
-    assert labels[1] == "Primary, states resampled" and len(labels) == 2 + len(rows)
+    assert labels[1].startswith("Primary, states resampled")
+    assert len(labels) == 2 + len(rows)
 
 
 def test_mae_differences_draws_each_comparison(tmp_path: Path) -> None:
@@ -264,7 +265,18 @@ def test_state_tiles_cover_every_state_in_the_data_once() -> None:
 
     positions = list(STATE_TILES.values())
     assert len(positions) == len(set(positions))  # no two states share a tile
-    assert len(STATE_TILES) == 52  # 50 states, DC and Puerto Rico
+    states = set(
+        pd.read_csv(CONFIG.processed_dir / "analysis.csv", usecols=["state"])["state"]
+    )
+    assert states <= set(STATE_TILES), states - set(STATE_TILES)
+
+
+def test_state_tiles_refuse_unknown_codes() -> None:
+    from src.plots import draw_state_tiles
+
+    _figure, axis = plt.subplots()
+    with pytest.raises(ValueError, match="GU"):
+        draw_state_tiles(axis, {"GU"}, THEME)
 
 
 def test_cv_folds_darken_exactly_each_folds_states(tmp_path: Path) -> None:

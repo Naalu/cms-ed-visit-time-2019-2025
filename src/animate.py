@@ -72,6 +72,8 @@ def write_gif(
     palette is built from every frame side by side, because a colour can
     appear in some frames and not in the last one (A3's current fold).
     """
+    if not frames or len({frame.size for frame in frames}) != 1:
+        raise ValueError("frames must be non-empty and all the same size")
     path.parent.mkdir(parents=True, exist_ok=True)
     width, height = frames[0].size
     contact_sheet = Image.new("RGB", (width * len(frames), height))
@@ -349,6 +351,19 @@ def permutation_frames(
 # ---------------------------------------------------------------------------
 
 
+def cv_progress(table: pd.DataFrame, done: Sequence[int]) -> tuple[int, float]:
+    """Hospitals predicted so far and their mean absolute error (minutes).
+
+    ``table`` has columns ``fold``, ``predicted`` and ``observed``; ``done``
+    lists the folds already held out. With no folds done the MAE is NaN.
+    """
+    shown = table["fold"].isin(done)
+    if not shown.any():
+        return 0, float("nan")
+    errors = table.loc[shown, "predicted"] - table.loc[shown, "observed"]
+    return int(shown.sum()), float(errors.abs().mean())
+
+
 def cv_frames(
     states: pd.Series,
     folds: NDArray[np.int64],
@@ -394,13 +409,16 @@ def cv_frames(
                 if current is not None
                 else set()
             )
-            draw_state_tiles(left, now, theme, present=present, label_size=4.5)
-            for patch, text in zip(left.patches, left.texts, strict=True):
-                if text.get_text() in tested - now:
-                    patch.set_facecolor(theme.tier_ramp[1])
-                    text.set_color(theme.surface)
+            draw_state_tiles(
+                left,
+                now,
+                theme,
+                present=present,
+                secondary=tested - now,
+                label_size=4.5,
+            )
             if step == 0:
-                title = "States are split into 5 folds"
+                title = f"States are split into {len(fold_ids)} folds"
             elif current is not None:
                 title = f"Fold {current + 1}: these states are held out"
             else:
@@ -434,18 +452,31 @@ def cv_frames(
                 linewidth=1,
                 linestyle=(0, (4, 3)),
             )
-            shown = table["fold"].isin(done)
-            if shown.any():
-                errors = table.loc[shown, "predicted"] - table.loc[shown, "observed"]
+            n_predicted, mae = cv_progress(table, done)
+            if n_predicted:
                 right.text(
                     0.03,
                     0.97,
-                    f"{int(shown.sum()):,} hospitals predicted\n"
-                    f"MAE so far {float(errors.abs().mean()):.1f} min",
+                    f"{n_predicted:,} hospitals predicted\nMAE so far {mae:.1f} min",
                     transform=right.transAxes,
                     va="top",
                     fontsize=8,
                     color=theme.ink,
+                )
+            outside = int(
+                (
+                    table[["predicted", "observed"]].lt(limit_low).any(axis=1)
+                    | table[["predicted", "observed"]].gt(limit_high).any(axis=1)
+                ).sum()
+            )
+            if outside:
+                right.annotate(
+                    f"{outside} hospitals beyond the axes not shown",
+                    xy=(1.0, -0.3),  # below the x-axis label, off the points
+                    xycoords="axes fraction",
+                    ha="right",
+                    fontsize=7,
+                    color=theme.ink_secondary,
                 )
             right.set_xlim(limit_low, limit_high)
             right.set_ylim(limit_low, limit_high)

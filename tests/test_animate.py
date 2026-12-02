@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 from PIL import Image
 
 from src.animate import (
@@ -14,6 +15,7 @@ from src.animate import (
     bootstrap_draw_counts,
     bootstrap_frames,
     cv_frames,
+    cv_progress,
     permutation_frames,
     permutation_labels,
     waffle_shape,
@@ -108,3 +110,26 @@ def test_cv_frames_one_per_fold_plus_intro_and_summary() -> None:
     frames = cv_frames(states, folds, predicted, observed, THEME, model_label="M1")
     assert len(frames) == 3 + 2
     assert len({frame.size for frame in frames}) == 1
+
+
+def test_write_gif_is_deterministic_and_rejects_mixed_sizes(tmp_path: Path) -> None:
+    frames = [Image.new("RGB", (6, 4), (10 * i, 50, 200)) for i in range(4)]
+    first, _ = write_gif(frames, tmp_path / "a.gif", [100] * 4)
+    second, _ = write_gif(frames, tmp_path / "b.gif", [100] * 4)
+    assert first.read_bytes() == second.read_bytes()
+    with pytest.raises(ValueError, match="same size"):
+        write_gif([frames[0], Image.new("RGB", (5, 4))], tmp_path / "c.gif", [100, 100])
+
+
+def test_cv_progress_counts_and_mae_by_hand() -> None:
+    table = pd.DataFrame(
+        {
+            "fold": [0, 0, 1, 1],
+            "predicted": [100.0, 110.0, 120.0, 130.0],
+            "observed": [104.0, 100.0, 120.0, 140.0],
+        }
+    )
+    assert cv_progress(table, [])[0] == 0
+    # Fold 0 errors: 4 and 10 -> MAE 7. Both folds: 4, 10, 0, 10 -> 6.
+    assert cv_progress(table, [0]) == (2, 7.0)
+    assert cv_progress(table, [0, 1]) == (4, 6.0)

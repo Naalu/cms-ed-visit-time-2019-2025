@@ -34,6 +34,7 @@ from numpy.typing import NDArray
 from src.config import AnalysisConfig
 from src.describe import MINUS
 from src.inference import ContrastResult, PrimaryResult, SensitivityRow, SubgroupResult
+from src.predict import decile_calibration
 from src.resample import BootstrapResult
 
 TIMES = "\u00d7"  # multiplication sign for model equations
@@ -814,7 +815,11 @@ def plot_sensitivity(
     top = [(f"Primary, n={primary.n:,}{lead_note}", lead.estimate, lead.interval)]
     if clustered is not None:
         top.append(
-            ("Primary, states resampled", clustered.estimate, clustered.interval)
+            (
+                f"Primary, states resampled, n={primary.n:,}",
+                clustered.estimate,
+                clustered.interval,
+            )
         )
     for row in rows:
         span = ", 1-year change" if row.years == 1 else ""
@@ -982,7 +987,7 @@ def plot_persistence(
         left.set_ylabel("2025 OP-18b (minutes)")
         left.set_title("Persistence", fontsize=theme.font_size)
         if (~inside).any():
-            # Below the axis title, clear of the points.
+            # Below the x-axis label, clear of the points.
             left.annotate(
                 f"{int((~inside).sum())} beyond {upper:.0f} min not shown",
                 xy=(1.0, -0.3),
@@ -1045,17 +1050,31 @@ def draw_state_tiles(
     theme: Theme,
     *,
     present: set[str] | None = None,
+    secondary: set[str] | None = None,
     label_size: float = 5.5,
 ) -> None:
     """Draw the state tile grid, filling ``highlighted`` states in dark blue.
 
-    States in ``present`` but not highlighted are light blue; states not in
-    ``present`` (no hospitals in the data) are left as outlines.
+    States in ``secondary`` (and not highlighted) are mid blue; other states
+    in ``present`` are light blue; states not in ``present`` (no hospitals
+    in the data) are left as outlines.
+
+    Raises
+    ------
+    ValueError
+        If any state code has no tile, so a state can never drop off the
+        map without notice.
     """
     present = set(STATE_TILES) if present is None else present
+    secondary = secondary or set()
+    unknown = (highlighted | present | secondary) - set(STATE_TILES)
+    if unknown:
+        raise ValueError(f"no tile position for state codes: {sorted(unknown)}")
     for state, (row, column) in STATE_TILES.items():
         if state in highlighted:
             face, text = theme.tier_ramp[3], theme.surface
+        elif state in secondary:
+            face, text = theme.tier_ramp[1], theme.surface
         elif state in present:
             face, text = theme.tier_ramp[0], theme.ink
         else:
@@ -1138,23 +1157,21 @@ def plot_calibration(
         )
         lows, highs = [], []
         for model, color, marker in zip(models, colors, ("o", "s"), strict=False):
-            bins = pd.qcut(predicted[model], n_bins, labels=False, duplicates="drop")
-            means = (
-                pd.DataFrame({"p": predicted[model], "y": observed, "b": bins})
-                .groupby("b")[["p", "y"]]
-                .mean()
+            means = decile_calibration(
+                predicted[model].to_numpy(dtype=np.float64), observed, n_bins
             )
             left.plot(
-                means["p"],
-                means["y"],
+                means["mean predicted"],
+                means["mean observed"],
                 marker=marker,
                 markersize=5,
                 linewidth=1.2,
                 color=color,
                 label=model,
             )
-            lows.append(float(means.min().min()))
-            highs.append(float(means.max().max()))
+            values = means[["mean predicted", "mean observed"]]
+            lows.append(float(values.min().min()))
+            highs.append(float(values.max().max()))
         span = (min(lows) - 5, max(highs) + 5)
         left.plot(
             span, span, color=theme.ink_secondary, linewidth=1, linestyle=(0, (4, 3))
