@@ -1,0 +1,239 @@
+---
+title: "Treated-and-released ED visit time at CMS-reporting hospitals, 2019 vs 2025"
+subtitle: "STA 556 final project: a pre-specified, bootstrap-based analysis"
+author: "Karl (Chris) Reger"
+date: last-modified
+jupyter: python3
+---
+
+```{python}
+#| label: setup
+#| include: false
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+
+from src.clean import build_staged_data
+from src.config import AnalysisConfig, DataSourceConfig
+from src.describe import (
+    attrition_summary,
+    baseline_gap_minutes,
+    display_table,
+    dropout_comparison,
+)
+from src.validate import check_manifest, validate_analysis_table
+
+config = AnalysisConfig()
+source = DataSourceConfig()
+
+manifest_problems = check_manifest(config.raw_dir)
+staged = build_staged_data(config, source)
+hospitals = staged.hospitals
+matched = staged.matched
+validation = validate_analysis_table(hospitals, config)
+validation.raise_if_failed()
+
+n_matched = len(matched)
+n_either = len(hospitals)
+pd.set_option("display.max_columns", 20)
+```
+
+::: {.callout-note appearance="simple"}
+## Summary
+*To be written last, from the final numbers.*
+:::
+
+# Question and data
+
+## Question and estimand
+
+Among hospitals that publicly reported CMS measure OP-18b for both calendar 2019 and calendar 2025, how much did a hospital's median emergency-department time for treated-and-released patients change?
+
+For hospital $i$, the change score is
+
+$$
+d_i = \text{OP18b}_i(2025) - \text{OP18b}_i(2019) \quad \text{(minutes)}.
+$$
+
+The estimand is the median of $d$ in the process that generated these hospitals' changes. The matched hospitals are treated as a sample from that process. It is an unweighted, hospital-level quantity, "the typical reporting hospital," not a patient-level average. The analysis plan, including this estimand, was committed and tagged (`plan-v1`) before any change score was computed. See [`ANALYSIS_PLAN.md`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/main/ANALYSIS_PLAN.md).
+
+## What OP-18b measures
+
+OP-18b is the median time, in minutes, from arrival in the emergency department to departure, for patients who were treated and **discharged** from the ED. It excludes patients who were admitted, transferred, or seen for psychiatric or mental-health reasons. Hospitals compute it from a sample of abstracted charts each year. It therefore says nothing directly about boarding, the time admitted patients wait in the ED for an inpatient bed, even though boarding is one of the main ways ED crowding slows everyone else down.
+
+## Data source
+
+All data are public CMS Provider Data Catalog hospital archive snapshots (U.S. government work, public domain). There is no patient-level information. Each release is a fixed, permanently archived file. The live CMS dataset is overwritten every quarter, so it is not used as input.
+
+```{python}
+#| label: tbl-sources
+#| tbl-cap: "CMS archive releases used. Collection windows were checked against the files during acquisition."
+display_table(pd.DataFrame(
+    [
+        {
+            "role": spec.role.value,
+            "release": spec.release_date.isoformat(),
+            "OP-18b window": f"{spec.op18b_window.start} to {spec.op18b_window.end}",
+            "ED volume window": f"{spec.edv_window.start} to {spec.edv_window.end}",
+        }
+        for spec in source.snapshots
+    ]
+))
+```
+
+**Unit of observation:** one hospital, identified by its 6-character CMS Certification Number (CCN).
+
+```{python}
+#| label: tbl-variables
+#| tbl-cap: "Analysis variables (one row per hospital)."
+display_table(pd.DataFrame(
+    [
+        ("op18b_2019_min", "float", "OP-18b, calendar 2019 (minutes)", "Score in release 2021-01-27"),
+        ("op18b_2025_min", "float", "OP-18b, calendar 2025 (minutes)", "Score in release 2026-11-12"),
+        ("op18b_2018_min", "float", "OP-18b, calendar 2018 (minutes)", "Score in release 2019-10-31"),
+        ("change_min", "float", "d = 2025 − 2019 (minutes)", "Derived"),
+        ("tier_2018", "text", "ED volume tier, calendar 2018", "EDV in release 2020-01-04"),
+        ("hospital_type", "text", "CMS hospital type", "General Information, 2021-01-27"),
+        ("is_critical_access", "bool", "Critical access hospital", "Derived from hospital_type"),
+        ("footnotes_2019 / _2025", "text", "CMS footnote codes, e.g. 1,3", "Footnote column"),
+        ("sample_2019 / _2025", "int", "Abstracted cases behind the score", "Sample column"),
+        ("state", "text", "Two-letter state code", "General Information"),
+    ],
+    columns=["variable", "type", "meaning", "source"],
+))
+```
+
+## Data limitations
+
+- **Hospital-level, descriptive, two time points.** The data support "was longer in 2025 than in 2019." They do not support "because of" anything, and they say nothing about the years in between.
+- **Treated-and-released patients only.** Admitted patients and boarding are outside this measure.
+- **Sampled charts and incomplete reporting.** Each score comes from a sample of charts, and hospitals that did not report usable scores in both years are left out. Section 2 measures which way that selection runs.
+
+The full list of limitations is in @sec-limitations.
+
+# Data workflow
+
+```{mermaid}
+%%| label: fig-pipeline
+%%| fig-cap: "Process P1: how the public CMS files become the analysis table."
+flowchart LR
+    A["CMS archive zips<br/>(4 releases)"] -->|"src/acquire.py<br/>verify windows + SHA-256"| B["data/raw/<br/>row extracts + manifest.json"]
+    B -->|"src/clean.py<br/>parse CCN, scores,<br/>footnotes, tiers"| C[("SQLite<br/>(in memory)")]
+    C -->|"sql/02_pivot_join.sql"| D["One row per hospital"]
+    C -->|"sql/03_attrition.sql"| E["Attrition table"]
+    D -->|"src/validate.py"| F["Matched pairs<br/>(analysis set)"]
+    F --> G["Bootstrap, permutation,<br/>prediction"]
+    G --> H["Report + figures"]
+```
+
+## From raw files to analysis table
+
+The committed raw files are unedited row subsets of the CMS files. They keep the OP-18b and ED-volume rows, with every column and every value as published. `data/raw/manifest.json` records each source archive's URL and checksum, the collection windows that were verified, and the checksum of every extract. Rendering this report never touches the network.
+
+```{python}
+#| label: manifest-status
+Markdown(
+    "All raw extracts match their recorded checksums."
+    if not manifest_problems
+    else "**Warning:** raw extracts differ from the manifest: " + ", ".join(manifest_problems)
+)
+```
+
+Value-level rules are applied in Python. SQL does the reshaping and joining.
+
+- **CCN.** It must be exactly six digits or capital letters. It is never padded or truncated, and a duplicate within a release stops the pipeline.
+- **Score.** A score is usable if it is a finite number greater than zero. Anything else is recorded with its reason, such as "Not Available".
+- **Footnotes.** CMS footnote codes are kept as sorted code lists.
+- **ED volume tier.** Labels are compared without regard to case.
+
+The pivot from long format (one row per release, measure, and hospital) to one row per hospital is a single SQL query:
+
+```{python}
+#| label: show-pivot-sql
+#| code-fold: false
+#| echo: false
+Markdown("```sql\n" + (config.sql_dir / "02_pivot_join.sql").read_text() + "\n```")
+```
+
+```{python}
+#| label: tbl-row-counts
+#| tbl-cap: "Rows at each stage of the pipeline."
+display_table(
+    pd.DataFrame({"stage": list(staged.row_counts), "rows": list(staged.row_counts.values())})
+)
+```
+
+## Missing data and attrition
+
+**Rule:** the analysis uses complete pairs, meaning hospitals with a usable OP-18b score in both 2019 and 2025. Nothing is imputed. Imputing a suppressed hospital's ED time would invent a measurement.
+
+```{python}
+#| label: tbl-attrition
+#| tbl-cap: "Hospitals listed in either outcome file, by status in each year ('not listed' = absent from that year's file; 'not available' = listed without a usable score). The footnote-level breakdown is in @tbl-attrition-detail in the appendix."
+display_table(attrition_summary(staged.attrition), percent=("share",))
+```
+
+Most of the attrition comes from hospitals CMS listed without a usable score. Footnote 5 ("results not available for this reporting period") and footnote 19 (not participating in the reporting program) account for nearly all of it, with small numbers of footnote 1 ("too few cases").
+
+**Direction of selection.** The question is whether the hospitals that dropped out differ from the ones that stayed. @tbl-dropouts compares hospitals with a usable 2019 score that have no usable 2025 pair against the matched set.
+
+```{python}
+#| label: tbl-dropouts
+#| tbl-cap: "Hospitals with a usable 2019 score: matched pairs versus those lost by 2025."
+dropouts = dropout_comparison(hospitals, config)
+gap = baseline_gap_minutes(hospitals, config)
+display_table(
+    dropouts,
+    percent=("critical access", "tier low", "tier very high"),
+)
+```
+
+```{python}
+#| label: selection-sentence
+#| echo: false
+dropped = dropouts.set_index("group").iloc[1]
+matched_row = dropouts.set_index("group").iloc[0]
+direction = "faster" if gap < 0 else "slower"
+Markdown(
+    f"The {int(dropped['n']):,} hospitals lost by 2025 were **{abs(gap):.1f} minutes "
+    f"{direction}** at baseline (median 2019 OP-18b) than the {n_matched:,} that "
+    f"stayed, and far more of them were low-volume EDs "
+    f"({dropped['tier low']:.0%} vs {matched_row['tier low']:.0%}). The matched set "
+    f"therefore slightly over-represents larger and slower EDs. The estimate "
+    f"describes hospitals that kept reporting, not every ED that reported in 2019."
+)
+```
+
+```{python}
+#| label: tbl-validation
+#| tbl-cap: "Assumption checks. Every check must pass for the report to render."
+display_table(validation.to_frame())
+```
+
+# Code organization
+
+*To be completed.*
+
+# Analysis and visualization
+
+*To be completed.*
+
+# Computational method
+
+*To be completed.*
+
+# Secondary analysis (not the graded method)
+
+*To be completed.*
+
+# Reproducibility and limitations {#sec-limitations}
+
+*To be completed.*
+
+# Appendix {.appendix}
+
+```{python}
+#| label: tbl-attrition-detail
+#| tbl-cap: "Attrition by footnote codes (CMS codes: 1 too few cases; 3 shorter collection period; 5 results not available for the period; 7 no cases met the criteria; 12 not applicable; 19 not participating). '–' means no code applies."
+display_table(staged.attrition)
+```

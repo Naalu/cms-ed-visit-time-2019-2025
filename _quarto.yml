@@ -1,0 +1,29 @@
+project:
+  type: default
+  # Run report code from the repository root, so `data/...` paths and
+  # `from src... import` work the same as in a terminal (course convention).
+  execute-dir: project
+  # Rendered output goes to docs/, which GitHub Pages serves.
+  output-dir: docs
+  render:
+    - report/analysis.qmd
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-fold: true
+    code-tools: true
+    # One self-contained file: images, CSS, JS and Mermaid are inlined, so
+    # the HTML opens offline and from any folder.
+    embed-resources: true
+    html-math-method: mathml
+    fig-format: png
+    fig-dpi: 150
+
+execute:
+  echo: true
+  warning: true
+  freeze: false

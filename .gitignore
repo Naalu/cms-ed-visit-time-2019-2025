@@ -20,3 +20,6 @@ data/cache/
 .vscode/
 .idea/
 .DS_Store
+
+/.quarto/
+**/*.quarto_ipynb
