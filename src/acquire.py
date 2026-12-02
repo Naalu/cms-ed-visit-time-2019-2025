@@ -701,7 +701,8 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="accept differences from the committed manifest and rewrite it",
     )
-    parser.add_argument(
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
         "--extensions",
         action="store_true",
         help=(
@@ -709,7 +710,7 @@ def main(argv: list[str] | None = None) -> None:
             "the graded releases in data/raw/"
         ),
     )
-    parser.add_argument(
+    which.add_argument(
         "--list-new",
         action="store_true",
         help="only list CMS releases newer than any the project uses (no download)",
