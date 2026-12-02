@@ -26,24 +26,30 @@ class PipelineSummary:
 
     n_hospitals: int
     n_matched: int
-    manifest_problems: list[str]
+    manifest_problems: tuple[str, ...]
     analysis_csv: Path
     primary: PrimaryResult
     reading: str
+
+    @property
+    def ok(self) -> bool:
+        """True when the raw extracts match their recorded checksums."""
+        return not self.manifest_problems
 
     def lines(self) -> list[str]:
         """Human-readable summary, one item per line."""
         lead = self.primary.lead
         manifest = (
-            "raw extracts match their checksums"
-            if not self.manifest_problems
-            else "raw extracts differ from the manifest: "
+            "raw extracts match their checksums; all validation checks passed"
+            if self.ok
+            else "WARNING: raw extracts differ from the manifest ("
             + ", ".join(self.manifest_problems)
+            + "); the numbers below are not from the committed data"
         )
         return [
             f"Hospitals listed in either outcome file: {self.n_hospitals:,}",
             f"Matched pairs (usable in 2019 and 2025): {self.n_matched:,}",
-            f"Data check: {manifest}; all validation checks passed",
+            f"Data check: {manifest}",
             f"Wrote {self.analysis_csv}",
             f"{lead.name}: {lead.estimate:+.1f} minutes "
             f"(95% interval {lead.interval[0]:+.1f} to {lead.interval[1]:+.1f}), "
@@ -65,19 +71,35 @@ def run(config: AnalysisConfig, source: DataSourceConfig) -> PipelineSummary:
     return PipelineSummary(
         n_hospitals=len(staged.hospitals),
         n_matched=len(staged.matched),
-        manifest_problems=manifest_problems,
+        manifest_problems=tuple(manifest_problems),
         analysis_csv=analysis_csv,
         primary=primary,
         reading=threshold_reading(primary.lead.interval, config),
     )
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Command-line entry point: ``uv run python -m src.pipeline``."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a positive integer, got {value}")
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point: ``uv run python -m src.pipeline``.
+
+    Returns
+    -------
+    int
+        Exit status: 0 when the raw extracts match the manifest, 1 when they
+        do not (the analysis still runs, so the difference can be inspected).
+    """
+    parser = argparse.ArgumentParser(
+        description="Run the pipeline and the primary analysis without Quarto."
+    )
     parser.add_argument(
         "--bootstrap",
-        type=int,
+        type=_positive_int,
         default=AnalysisConfig().n_bootstrap,
         help="bootstrap resamples (default: the plan's 10,000)",
     )
@@ -91,9 +113,11 @@ def main(argv: list[str] | None = None) -> None:
     config = dataclasses.replace(
         AnalysisConfig(), n_bootstrap=args.bootstrap, processed_dir=args.output
     )
-    for line in run(config, DataSourceConfig()).lines():
+    summary = run(config, DataSourceConfig())
+    for line in summary.lines():
         print(line)
+    return 0 if summary.ok else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
