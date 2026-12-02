@@ -28,6 +28,8 @@ import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+from numpy.typing import NDArray
 
 from src.config import AnalysisConfig
 from src.describe import MINUS
@@ -988,5 +990,199 @@ def plot_persistence(
         right.set_ylabel("Mean OP-18b (minutes)")
         right.grid(axis="x", visible=False)
         right.set_title("By 2019 quintile: mean change", fontsize=theme.font_size)
+        figure.tight_layout()
+    return figure
+
+
+# Tile-grid positions (row, column) for a state "map" in which every state is
+# one equal square, so small states are as visible as large ones. Rows run
+# top to bottom. Puerto Rico sits off the southeast corner.
+STATE_TILES: dict[str, tuple[int, int]] = {
+    "AK": (0, 0), "ME": (0, 11),
+    "VT": (1, 10), "NH": (1, 11),
+    "WA": (2, 1), "ID": (2, 2), "MT": (2, 3), "ND": (2, 4), "MN": (2, 5),
+    "IL": (2, 6), "WI": (2, 7), "MI": (2, 8), "NY": (2, 9), "RI": (2, 10),
+    "MA": (2, 11),
+    "OR": (3, 1), "NV": (3, 2), "WY": (3, 3), "SD": (3, 4), "IA": (3, 5),
+    "IN": (3, 6), "OH": (3, 7), "PA": (3, 8), "NJ": (3, 9), "CT": (3, 10),
+    "CA": (4, 1), "UT": (4, 2), "CO": (4, 3), "NE": (4, 4), "MO": (4, 5),
+    "KY": (4, 6), "WV": (4, 7), "VA": (4, 8), "MD": (4, 9), "DE": (4, 10),
+    "AZ": (5, 2), "NM": (5, 3), "KS": (5, 4), "AR": (5, 5), "TN": (5, 6),
+    "NC": (5, 7), "SC": (5, 8), "DC": (5, 9),
+    "OK": (6, 4), "LA": (6, 5), "MS": (6, 6), "AL": (6, 7), "GA": (6, 8),
+    "HI": (7, 0), "TX": (7, 4), "FL": (7, 9), "PR": (7, 11),
+}  # fmt: skip
+
+
+def draw_state_tiles(
+    axis: Axes,
+    highlighted: set[str],
+    theme: Theme,
+    *,
+    present: set[str] | None = None,
+    label_size: float = 5.5,
+) -> None:
+    """Draw the state tile grid, filling ``highlighted`` states in dark blue.
+
+    States in ``present`` but not highlighted are light blue; states not in
+    ``present`` (no hospitals in the data) are left as outlines.
+    """
+    present = set(STATE_TILES) if present is None else present
+    for state, (row, column) in STATE_TILES.items():
+        if state in highlighted:
+            face, text = theme.tier_ramp[3], theme.surface
+        elif state in present:
+            face, text = theme.tier_ramp[0], theme.ink
+        else:
+            face, text = theme.surface, theme.ink_secondary
+        axis.add_patch(
+            Rectangle(
+                (column, -row),
+                0.92,
+                0.92,
+                facecolor=face,
+                edgecolor=theme.baseline,
+                linewidth=0.4,
+            )
+        )
+        axis.text(
+            column + 0.46,
+            -row + 0.46,
+            state,
+            ha="center",
+            va="center",
+            fontsize=label_size,
+            color=text,
+        )
+    axis.set_xlim(-0.2, 12.1)
+    axis.set_ylim(-7.2, 1.1)
+    axis.set_aspect("equal")
+    axis.set_axis_off()
+
+
+def plot_cv_folds(states: pd.Series, folds: NDArray[np.int64], theme: Theme) -> Figure:
+    """Draw process figure P5: which states each cross-validation fold holds out.
+
+    One small tile map per fold; the fold's test states are dark, the
+    training states light. Each panel's title gives the number of test
+    hospitals, so the balance across folds is visible.
+    """
+    table = pd.DataFrame({"state": states.astype(str).to_numpy(), "fold": folds})
+    present = set(table["state"])
+    fold_ids = sorted(table["fold"].unique())
+    with theme.activate():
+        figure, axes = plt.subplots(
+            1, len(fold_ids), figsize=(theme.width_in, 1.9), squeeze=False
+        )
+        for axis, fold in zip(axes[0], fold_ids, strict=True):
+            held_out = table.loc[table["fold"].eq(fold), "state"]
+            draw_state_tiles(
+                axis, set(held_out), theme, present=present, label_size=3.2
+            )
+            axis.set_title(
+                f"Fold {fold + 1}\n{held_out.size:,} test hospitals",
+                fontsize=theme.font_size - 1.5,
+            )
+        figure.tight_layout(w_pad=0.4)
+    return figure
+
+
+def plot_calibration(
+    predicted: pd.DataFrame,
+    observed: NDArray[np.float64],
+    theme: Theme,
+    *,
+    model_for_residuals: str,
+    n_bins: int = 10,
+) -> Figure:
+    """Draw result R9: calibration by decile, and residuals against fitted values.
+
+    Left: hospitals binned by decile of each model's out-of-fold prediction;
+    each point is a decile's mean prediction against its mean observed 2025
+    value. Points on the 45-degree line mean the model is calibrated. Right:
+    out-of-fold residuals (observed minus predicted) for one model, with the
+    median and the 10th and 90th percentiles of each decile.
+    """
+    colors = [theme.blue, theme.orange]
+    models = list(predicted.columns)
+    if len(models) > len(colors):
+        raise ValueError(f"at most {len(colors)} models can be drawn")
+    with theme.activate():
+        figure, (left, right) = plt.subplots(
+            1, 2, figsize=(theme.width_in, 3.4), width_ratios=[1, 1.15]
+        )
+        lows, highs = [], []
+        for model, color, marker in zip(models, colors, ("o", "s"), strict=False):
+            bins = pd.qcut(predicted[model], n_bins, labels=False, duplicates="drop")
+            means = (
+                pd.DataFrame({"p": predicted[model], "y": observed, "b": bins})
+                .groupby("b")[["p", "y"]]
+                .mean()
+            )
+            left.plot(
+                means["p"],
+                means["y"],
+                marker=marker,
+                markersize=5,
+                linewidth=1.2,
+                color=color,
+                label=model,
+            )
+            lows.append(float(means.min().min()))
+            highs.append(float(means.max().max()))
+        span = (min(lows) - 5, max(highs) + 5)
+        left.plot(
+            span, span, color=theme.ink_secondary, linewidth=1, linestyle=(0, (4, 3))
+        )
+        left.set_xlim(span)
+        left.set_ylim(span)
+        left.set_aspect("equal")
+        left.set_xlabel("Mean predicted 2025 (min)")
+        left.set_ylabel("Mean observed 2025 (min)")
+        left.set_title("Calibration by decile", fontsize=theme.font_size)
+        left.legend(frameon=False, fontsize=8, loc="upper left")
+
+        fitted = predicted[model_for_residuals].to_numpy(dtype=np.float64)
+        residual = observed - fitted
+        right.scatter(fitted, residual, s=3, color=theme.blue, alpha=0.25, linewidths=0)
+        fitted_bins = pd.qcut(fitted, n_bins, labels=False, duplicates="drop")
+        summary = (
+            pd.DataFrame({"f": fitted, "r": residual, "b": fitted_bins})
+            .groupby("b")
+            .agg(
+                f=("f", "median"),
+                q10=("r", lambda r: r.quantile(0.1)),
+                q50=("r", "median"),
+                q90=("r", lambda r: r.quantile(0.9)),
+            )
+        )
+        right.plot(summary["f"], summary["q50"], color=theme.ink, linewidth=1.6)
+        for column in ("q10", "q90"):
+            right.plot(
+                summary["f"],
+                summary[column],
+                color=theme.ink,
+                linewidth=1,
+                linestyle=(0, (4, 3)),
+            )
+        right.axhline(0, color=theme.ink_secondary, linewidth=1)
+        limit = float(np.percentile(np.abs(residual), 99.5))
+        right.set_ylim(-limit, limit)
+        n_hidden = int((np.abs(residual) > limit).sum())
+        right.set_xlabel(f"Predicted 2025, {model_for_residuals} (min)")
+        right.set_ylabel(f"Observed {MINUS} predicted (min)")
+        right.set_title(
+            "Residuals by decile of prediction",
+            fontsize=theme.font_size,
+        )
+        if n_hidden:
+            right.annotate(
+                f"{n_hidden} beyond ±{limit:.0f} min not shown",
+                xy=(0.98, 0.03),
+                xycoords="axes fraction",
+                ha="right",
+                fontsize=7.5,
+                color=theme.ink_secondary,
+            )
         figure.tight_layout()
     return figure

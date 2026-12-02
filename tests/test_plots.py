@@ -252,3 +252,50 @@ def test_persistence_quintile_lines_join_group_means(tmp_path: Path) -> None:
     # Quintiles of 100..199 have means 109.5, 129.5, ..., 189.5.
     assert starts == pytest.approx([109.5, 129.5, 149.5, 169.5, 189.5])
     _saves(figure, tmp_path)
+
+
+def test_state_tiles_cover_every_state_in_the_data_once() -> None:
+    from src.plots import STATE_TILES
+
+    positions = list(STATE_TILES.values())
+    assert len(positions) == len(set(positions))  # no two states share a tile
+    assert len(STATE_TILES) == 52  # 50 states, DC and Puerto Rico
+
+
+def test_cv_folds_darken_exactly_each_folds_states(tmp_path: Path) -> None:
+    from src.plots import plot_cv_folds
+
+    states = pd.Series(["AZ", "AZ", "NM", "UT", "TX", "CA"])
+    folds = np.array([0, 0, 0, 1, 1, 1], dtype=np.int64)
+    figure = plot_cv_folds(states, folds, THEME)
+    dark = THEME.tier_ramp[3]
+    for axis, expected in zip(
+        figure.axes, [{"AZ", "NM"}, {"UT", "TX", "CA"}], strict=True
+    ):
+        filled = {
+            text.get_text()
+            for patch, text in zip(axis.patches, axis.texts, strict=True)
+            if mpl.colors.same_color(patch.get_facecolor(), dark)
+        }
+        assert filled == expected
+    _saves(figure, tmp_path)
+
+
+def test_calibration_draws_one_point_per_decile(tmp_path: Path) -> None:
+    from src.plots import plot_calibration
+
+    rng = np.random.default_rng(0)
+    predicted = pd.DataFrame({"a": rng.uniform(100, 200, 500)})
+    predicted["b"] = predicted["a"] + 1
+    observed = predicted["a"].to_numpy() + rng.normal(0, 5, 500)
+    figure = plot_calibration(predicted, observed, THEME, model_for_residuals="a")
+    calibration_lines = [
+        line for line in figure.axes[0].get_lines() if line.get_label() in {"a", "b"}
+    ]
+    assert [np.asarray(line.get_xdata()).size for line in calibration_lines] == [10, 10]
+    # Each decile's mean prediction is close to its mean observed value here.
+    line = calibration_lines[0]
+    assert np.allclose(
+        np.asarray(line.get_xdata()), np.asarray(line.get_ydata()), atol=3
+    )
+    _saves(figure, tmp_path)
