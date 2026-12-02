@@ -1,0 +1,58 @@
+{
+  "created_utc": "2026-12-02T19:52:43+00:00",
+  "source": "CMS Provider Data Catalog, hospital archive snapshots",
+  "license": "U.S. government work, public domain",
+  "note": "Extracts are row subsets of the CMS files. All columns and values are kept as published text, re-serialised as UTF-8 CSV with LF line endings.",
+  "live_dataset_at_acquisition": {
+    "dataset_id": "yv7e-xc69",
+    "title": "Timely and Effective Care - Hospital",
+    "modified": "2026-10-19",
+    "released": "2026-11-12"
+  },
+  "extracts": [
+    {
+      "extract_file": "timely_effective_care_outcome_2021_2022-10-06.csv",
+      "extract_sha256": "8d330f34631264c848bbef1fb451c5455cde9a18d9b2078cfe404d192a58e5a9",
+      "n_rows": 9416,
+      "role": "outcome_2021",
+      "release_date": "2022-10-06",
+      "source_member": "hospitals_10_2022/Timely_and_Effective_Care-Hospital.csv",
+      "source_encoding": "utf-8-sig",
+      "archive_name": "hospitals_2022-10-06.zip",
+      "archive_url": "https://data.cms.gov/provider-data/sites/default/files/dataset-archives/theme/hospitals/hospitals_2022-10-06.zip",
+      "archive_sha256": "cd258649ad9b0ae9928321a891a6060c85fe90b87f6e7be5b2ad9d81e0359038",
+      "archive_size_bytes": 14753205,
+      "verified_windows": {
+        "OP_18b": "2021-01-01/2021-12-31",
+        "EDV": "2020-01-01/2020-12-31"
+      },
+      "excluded_members": [
+        "hospitals_10_2022/Timely_and_Effective_Care-National.csv",
+        "hospitals_10_2022/Timely_and_Effective_Care-National_Revised.csv",
+        "hospitals_10_2022/Timely_and_Effective_Care-State.csv",
+        "hospitals_10_2022/Timely_and_Effective_Care-State_Revised.csv"
+      ]
+    },
+    {
+      "extract_file": "timely_effective_care_outcome_2023_2024-10-30.csv",
+      "extract_sha256": "f016e7337c57018d09ed3fa50de973c2cb5cb8f60a6b1e6342c5b69ee7b7bd50",
+      "n_rows": 9294,
+      "role": "outcome_2023",
+      "release_date": "2024-10-30",
+      "source_member": "Timely_and_Effective_Care-Hospital.csv",
+      "source_encoding": "utf-8-sig",
+      "archive_name": "hospitals_2024-10-30.zip",
+      "archive_url": "https://data.cms.gov/provider-data/sites/default/files/dataset-archives/theme/hospitals/hospitals_2024-10-30.zip",
+      "archive_sha256": "c0bb9ca111aeec16b9220da52b1aa5b33582284ecfd9cf29f1c3c39f1250ae8b",
+      "archive_size_bytes": 15146617,
+      "verified_windows": {
+        "OP_18b": "2023-01-01/2023-12-31",
+        "EDV": "2022-01-01/2022-12-31"
+      },
+      "excluded_members": [
+        "Timely_and_Effective_Care-National.csv",
+        "Timely_and_Effective_Care-State.csv"
+      ]
+    }
+  ]
+}
