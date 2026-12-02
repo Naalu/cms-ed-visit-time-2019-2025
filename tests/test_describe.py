@@ -297,11 +297,11 @@ def test_year_summary_uses_matched_rows() -> None:
 
 
 def test_change_bands_partition_hospitals_at_the_thresholds() -> None:
-    # Boundaries: -15 is "faster up to 15"; -5 and +5 are negligible;
-    # +15 is "slower by 15 or more".
+    # Symmetric boundaries: -15 and +15 belong to the "15 or more" bands;
+    # -5 and +5 are negligible.
     change = pd.Series([-20.0, -15.0, -5.0, 0.0, 5.0, 5.5, 14.5, 15.0, None])
     table = change_bands(change, CONFIG)
-    assert table["hospitals"].tolist() == [1, 1, 3, 2, 1]
+    assert table["hospitals"].tolist() == [2, 0, 3, 2, 1]
     assert table["hospitals"].sum() == 8
     assert table["share"].sum() == pytest.approx(1.0)
 
