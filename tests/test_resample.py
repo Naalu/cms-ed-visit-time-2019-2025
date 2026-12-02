@@ -141,6 +141,25 @@ def test_bootstrap_rejects_bad_inputs() -> None:
         )
 
 
+def test_bootstrap_difference_se_combines_both_groups_at_their_own_sizes() -> None:
+    group_a = task_rng(1, "a2").normal(30, 10, size=400)
+    group_b = task_rng(1, "b2").normal(10, 20, size=100)
+    result = bootstrap_difference(
+        group_a,
+        group_b,
+        mean_of_rows,
+        name="T",
+        n_bootstrap=10_000,
+        rng=task_rng(1, "d2"),
+    )
+    # Independent groups: SE of a difference of means is the root sum of squares.
+    expected = np.hypot(plugin_se_of_mean(group_a), plugin_se_of_mean(group_b))
+    assert result.se == pytest.approx(expected, rel=0.03)
+    # Resampling group b at group a's size would shrink its term by half.
+    wrong = np.hypot(plugin_se_of_mean(group_a), plugin_se_of_mean(group_b) / 2)
+    assert abs(result.se - expected) < abs(result.se - wrong)
+
+
 def test_bootstrap_difference_resamples_each_group_separately() -> None:
     group_a = task_rng(0, "a").normal(30, 10, size=300)
     group_b = np.full(50, 7.0)  # a constant group contributes no variance
@@ -216,6 +235,36 @@ def test_order_statistic_interval_matches_binomial_table() -> None:
     assert order_statistic_interval(values, 0.90) == (2.0, 9.0)
     # Order does not matter.
     assert order_statistic_interval(values[::-1], 0.95) == (2.0, 9.0)
+
+
+@pytest.mark.parametrize("n", [6, 7, 10, 25, 100, 399, 1000, 3787])
+@pytest.mark.parametrize("level", [0.8, 0.9, 0.95, 0.99])
+def test_order_statistic_interval_matches_exact_binomial(n: int, level: float) -> None:
+    from fractions import Fraction
+    from math import comb
+
+    # Independent computation with exact fractions: the largest k with
+    # P(Binomial(n, 1/2) <= k - 1) <= (1 - level) / 2.
+    alpha_half = (1 - Fraction(level).limit_denominator(1000)) / 2
+    k, tail = 0, Fraction(0)
+    while k < n:
+        tail += Fraction(comb(n, k), 2**n)
+        if tail > alpha_half:
+            break
+        k += 1
+    values = np.arange(1.0, n + 1)  # x_(j) = j
+    if k == 0:
+        with pytest.raises(ValueError, match="too small"):
+            order_statistic_interval(values, level)
+    else:
+        assert order_statistic_interval(values, level) == (float(k), float(n - k + 1))
+
+
+def test_order_statistic_interval_rejects_nan_and_bad_level() -> None:
+    with pytest.raises(ValueError, match="NaN"):
+        order_statistic_interval(np.append(np.arange(20.0), np.nan), 0.95)
+    with pytest.raises(ValueError, match="level"):
+        order_statistic_interval(np.arange(20.0), 1.2)
 
 
 def test_order_statistic_interval_rejects_tiny_samples() -> None:

@@ -94,6 +94,14 @@ class MonteCarloSummary:
         Monte Carlo SE, which can come out as exactly zero.
     """
 
+    batch_size: int
+    batch_se: FloatArray
+    se_mcse: float
+    batch_lower: FloatArray
+    batch_upper: FloatArray
+    lower_matches: int
+    upper_matches: int
+
     @property
     def endpoint_mcse(self) -> tuple[float, float]:
         """Monte Carlo SE of each interval endpoint: sd(batch endpoints) / sqrt(k).
@@ -106,14 +114,6 @@ class MonteCarloSummary:
             float(self.batch_lower.std(ddof=1) / root_k),
             float(self.batch_upper.std(ddof=1) / root_k),
         )
-
-    batch_size: int
-    batch_se: FloatArray
-    se_mcse: float
-    batch_lower: FloatArray
-    batch_upper: FloatArray
-    lower_matches: int
-    upper_matches: int
 
     @property
     def n_batches(self) -> int:
@@ -435,7 +435,11 @@ def order_statistic_interval(values: FloatArray, level: float) -> tuple[float, f
     ValueError
         If ``n`` is too small for any order-statistic interval at ``level``.
     """
+    if not 0 < level < 1:
+        raise ValueError(f"level must be in (0, 1), got {level}")
     ordered = np.sort(np.asarray(values, dtype=np.float64))
+    if np.isnan(ordered).any():
+        raise ValueError("values must not contain NaN")
     n = len(ordered)
     alpha_half = (1 - level) / 2
     # Exact binomial tail with integer arithmetic: P(B <= j) = sum C(n, i) / 2^n.
