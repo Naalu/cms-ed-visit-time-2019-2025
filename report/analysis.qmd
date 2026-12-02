@@ -13,14 +13,22 @@ import numpy as np
 import pandas as pd
 from IPython.display import Markdown
 
-from src.clean import build_staged_data
-from src.config import AnalysisConfig, DataSourceConfig
+from src.clean import build_staged_data, load_footnote_crosswalks, write_analysis_table
+from src.config import AnalysisConfig, DataSourceConfig, SnapshotRole
 from src.describe import (
     attrition_summary,
-    baseline_gap_minutes,
+    codes_in,
+    count_type_changes,
     display_table,
-    dropout_comparison,
+    extreme_values,
+    footnote_glossary,
+    funnel_steps,
+    link_lost_by_address,
+    not_available_codes,
+    reporting_groups,
+    selection_facts,
 )
+from src.plots import Theme, plot_attrition_funnel, plot_estimand_schematic, save_figure
 from src.validate import check_manifest, validate_analysis_table
 
 config = AnalysisConfig()
@@ -30,12 +38,21 @@ manifest_problems = check_manifest(config.raw_dir)
 staged = build_staged_data(config, source)
 hospitals = staged.hospitals
 matched = staged.matched
-validation = validate_analysis_table(hospitals, config)
+validation = validate_analysis_table(hospitals, staged.attrition, config)
 validation.raise_if_failed()
+analysis_csv = write_analysis_table(matched, config.processed_dir / "analysis.csv")
+
+linked = link_lost_by_address(
+    hospitals,
+    staged.hospital_info[SnapshotRole.OUTCOME_2019],
+    staged.hospital_info[SnapshotRole.OUTCOME_2025],
+)
+facts = selection_facts(hospitals, linked, config)
+crosswalks = load_footnote_crosswalks(config, source)
+theme = Theme()
 
 n_matched = len(matched)
 n_either = len(hospitals)
-pd.set_option("display.max_columns", 20)
 ```
 
 ::: {.callout-note appearance="simple"}
@@ -56,6 +73,12 @@ d_i = \text{OP18b}_i(2025) - \text{OP18b}_i(2019) \quad \text{(minutes)}.
 $$
 
 The estimand is the median of $d$ in the process that generated these hospitals' changes. The matched hospitals are treated as a sample from that process. It is an unweighted, hospital-level quantity, "the typical reporting hospital," not a patient-level average. The analysis plan, including this estimand, was committed and tagged (`plan-v1`) before any change score was computed. See [`ANALYSIS_PLAN.md`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/main/ANALYSIS_PLAN.md).
+
+```{python}
+#| label: fig-estimand
+#| fig-cap: "Process P3: the estimand on seven made-up hospitals. Each hospital's change is its own 2025 value minus its own 2019 value; the estimand is the median of those changes, not the change in the median."
+save_figure(plot_estimand_schematic(theme), config.figures_dir / "p3_estimand.png");
+```
 
 ## What OP-18b measures
 
@@ -168,22 +191,48 @@ display_table(
 **Rule:** the analysis uses complete pairs, meaning hospitals with a usable OP-18b score in both 2019 and 2025. Nothing is imputed. Imputing a suppressed hospital's ED time would invent a measurement.
 
 ```{python}
+#| label: fig-funnel
+#| fig-cap: "Process P2: hospitals left at each step from the two outcome files to the matched pairs. Percentages are of the first bar."
+funnel = plot_attrition_funnel(funnel_steps(hospitals), theme)
+save_figure(funnel, config.figures_dir / "p2_attrition_funnel.png");
+```
+
+```{python}
 #| label: tbl-attrition
-#| tbl-cap: "Hospitals listed in either outcome file, by status in each year ('not listed' = absent from that year's file; 'not available' = listed without a usable score). The footnote-level breakdown is in @tbl-attrition-detail in the appendix."
+#| tbl-cap: "Hospitals listed in either outcome file, by status in each year ('not listed' = absent from that year's file; 'not available' = listed without a usable score). Counts are of CCNs, not buildings: a hospital that changed CCN counts once under each. The footnote-level breakdown is in @tbl-attrition-detail."
 display_table(attrition_summary(staged.attrition), percent=("share",))
 ```
 
-Most of the attrition comes from hospitals CMS listed without a usable score. Footnote 5 ("results not available for this reporting period") and footnote 19 (not participating in the reporting program) account for nearly all of it, with small numbers of footnote 1 ("too few cases").
+```{python}
+#| label: footnote-sentence
+#| echo: false
+codes = not_available_codes(staged.attrition).set_index("code")
+glossary = footnote_glossary(codes_in(pd.Series(codes.index)), crosswalks).set_index("code")
+latest = glossary.columns[-1]
+# The wording below ("almost always", "one of two") is checked, not assumed.
+assert codes.index[:2].tolist() == ["5", "19"]
+assert codes.loc[["5", "19"], "share"].sum() > 0.9
+Markdown(
+    f"A hospital listed without a usable score almost always carries one of two "
+    f"CMS footnotes. Footnote 5 (\"{glossary.loc['5', latest]}\") is on "
+    f"{codes.loc['5', 'share']:.0%} of those hospital-years and footnote 19 "
+    f"(\"{glossary.loc['19', latest]}\", meaning the hospital was not in the "
+    f"reporting program) on {codes.loc['19', 'share']:.0%}. "
+    f"Footnote 1 (\"{glossary.loc['1', latest]}\") is on "
+    f"{codes.loc['1', 'share']:.0%}. The full "
+    f"code list, in CMS's own words, is in @tbl-footnotes."
+)
+```
 
-**Direction of selection.** The question is whether the hospitals that dropped out differ from the ones that stayed. @tbl-dropouts compares hospitals with a usable 2019 score that have no usable 2025 pair against the matched set.
+### Who is in the matched set
+
+Every hospital listed in either file falls into exactly one of four groups (@tbl-groups). The question for selection bias is whether the matched set looks like the hospitals it is meant to describe.
 
 ```{python}
-#| label: tbl-dropouts
-#| tbl-cap: "Hospitals with a usable 2019 score: matched pairs versus those lost by 2025."
-dropouts = dropout_comparison(hospitals, config)
-gap = baseline_gap_minutes(hospitals, config)
+#| label: tbl-groups
+#| tbl-cap: "The four reporting groups, which partition the hospital table. Medians are of usable scores only; '–' means the group has none in that year."
 display_table(
-    dropouts,
+    reporting_groups(hospitals, config),
     percent=("critical access", "tier low", "tier very high"),
 )
 ```
@@ -191,18 +240,111 @@ display_table(
 ```{python}
 #| label: selection-sentence
 #| echo: false
-dropped = dropouts.set_index("group").iloc[1]
-matched_row = dropouts.set_index("group").iloc[0]
-direction = "faster" if gap < 0 else "slower"
+link_types = facts.link_types
+# Each claim in the wording is checked here, so a data change cannot leave
+# the text saying something the numbers no longer support.
+assert facts.median_2019_matched == facts.median_2019_all_usable
+assert facts.median_2019_lost < facts.median_2019_matched
+assert facts.lost_share_low_tier > facts.matched_share_low_tier
+assert facts.median_2025_gained < facts.median_2025_matched
+assert facts.gained_share_critical_access > 0.5
+assert facts.median_2025_all_usable < facts.median_2025_matched
 Markdown(
-    f"The {int(dropped['n']):,} hospitals lost by 2025 were **{abs(gap):.1f} minutes "
-    f"{direction}** at baseline (median 2019 OP-18b) than the {n_matched:,} that "
-    f"stayed, and far more of them were low-volume EDs "
-    f"({dropped['tier low']:.0%} vs {matched_row['tier low']:.0%}). The matched set "
-    f"therefore slightly over-represents larger and slower EDs. The estimate "
-    f"describes hospitals that kept reporting, not every ED that reported in 2019."
+    f"**In 2019 the matched set is typical.** Its median 2019 OP-18b is "
+    f"{facts.median_2019_matched:.0f} minutes, and the median over every hospital "
+    f"with a usable 2019 score is {facts.median_2019_all_usable:.0f}. The "
+    f"{facts.n_lost:,} hospitals lost by 2025 were faster at baseline (median "
+    f"{facts.median_2019_lost:.0f} minutes) and mostly low-volume EDs "
+    f"({facts.lost_share_low_tier:.0%} in the low tier, against "
+    f"{facts.matched_share_low_tier:.0%} of the matched set), but there are too few "
+    f"of them to move the overall median.\n\n"
+    f"**In 2025 it leaves out a group of small, fast EDs.** The {facts.n_gained:,} "
+    f"hospitals with a usable 2025 score but none for 2019 had a median of "
+    f"{facts.median_2025_gained:.0f} minutes, and "
+    f"{facts.gained_share_critical_access:.0%} of them are critical access "
+    f"hospitals. The median over every usable 2025 score is "
+    f"{facts.median_2025_all_usable:.0f} minutes; the matched set's is "
+    f"{facts.median_2025_matched:.0f}. The estimate describes hospitals that "
+    f"reported in both years, which is the population the question asks about, "
+    f"and it should not be read as the change for every ED reporting today."
 )
 ```
+
+```{python}
+#| label: relink-sentence
+#| echo: false
+Markdown(
+    f"**Some 'lost' hospitals changed CCN instead of closing.** A hospital that "
+    f"converts to critical access or Rural Emergency Hospital status gets a new "
+    f"CCN, so exact-CCN matching counts it as lost. Of the "
+    f"{facts.n_lost_unlisted:,} hospitals with a usable 2019 score that are absent "
+    f"from the 2025 file, {facts.n_relinked:,} share a street address and ZIP code "
+    f"with a different 2025 CCN: "
+    f"{link_types.get('Critical Access Hospitals', 0)} now critical access, "
+    f"{link_types.get('Rural Emergency Hospital', 0)} now Rural Emergency "
+    f"Hospitals, {link_types.get('Acute Care Hospitals', 0)} acute care and "
+    f"{link_types.get('Psychiatric', 0)} psychiatric"
+    + (
+        f" ({facts.n_links} links; one old address matches two new CCNs)"
+        if facts.n_links != facts.n_relinked
+        else ""
+    )
+    + f". {facts.n_relinked_usable_2025} of them have a usable 2025 score under "
+    f"the new CCN, so they are counted in @tbl-groups once as lost and once as "
+    f"gained. The linkage is descriptive. The plan matches on CCN exactly and "
+    f"the analysis set does not change."
+)
+```
+
+```{python}
+#| label: type-dod-sentence
+#| echo: false
+n_dod = int(matched["hospital_type"].str.contains("Department of Defense").sum())
+n_type_changes = count_type_changes(matched)
+Markdown(
+    (
+        "No hospital in the matched set changed"
+        if n_type_changes == 0
+        else f"{n_type_changes} hospitals in the matched set changed"
+    )
+    + f" CMS hospital type between the 2021 and 2026 releases. That is expected: the "
+    f"type changes that matter here come with a new CCN, so they show up as "
+    f"attrition above. The matched set includes {n_dod} Department of Defense "
+    f"hospitals. They are kept, as the plan specifies, and noted here because "
+    f"military EDs serve a different population."
+)
+```
+
+### Extreme values
+
+No usable score is capped or removed. @tbl-extremes lists the largest values in any year so a reader can see them.
+
+```{python}
+#| label: tbl-extremes
+#| tbl-cap: "The five largest OP-18b values across 2018, 2019 and 2025 (hospital identifiers omitted). 'charts' is the number of abstracted cases behind the score."
+extremes = extreme_values(hospitals)
+display_table(
+    extremes.assign(**{"in matched set": extremes["in matched set"].map({True: "yes", False: "no"})}),
+    decimals={"OP-18b (min)": 0, "charts": 0},
+)
+```
+
+```{python}
+#| label: extremes-sentence
+#| echo: false
+top = extremes.iloc[0]
+top_codes = footnote_glossary(codes_in(pd.Series([top["footnotes"]])), crosswalks)
+top_text = "; ".join(top_codes.iloc[:, -1])
+Markdown(
+    f"The largest value, {top['OP-18b (min)']:,.0f} minutes in {top['year']}, "
+    f"carries footnote {top['footnotes']} (\"{top_text}\") and is "
+    f"{'in' if top['in matched set'] else 'not in'} the matched set. The next "
+    f"largest is {extremes.iloc[1]['OP-18b (min)']:.0f} minutes. The bootstrap "
+    f"targets a median, which a few extreme hospitals cannot move far."
+)
+```
+
+### Assumption checks
 
 ```{python}
 #| label: tbl-validation
@@ -234,6 +376,15 @@ display_table(validation.to_frame())
 
 ```{python}
 #| label: tbl-attrition-detail
-#| tbl-cap: "Attrition by footnote codes (CMS codes: 1 too few cases; 3 shorter collection period; 5 results not available for the period; 7 no cases met the criteria; 12 not applicable; 19 not participating). '–' means no code applies."
+#| tbl-cap: "Attrition by CMS footnote codes. '-' means no code applies. Code meanings are in @tbl-footnotes."
 display_table(staged.attrition)
+```
+
+```{python}
+#| label: tbl-footnotes
+#| tbl-cap: "CMS footnote text for every code in @tbl-attrition-detail, copied from the Footnote Crosswalk file in each archive release."
+attrition_codes = codes_in(staged.attrition["footnotes_2019"]) | codes_in(
+    staged.attrition["footnotes_2025"]
+)
+display_table(footnote_glossary(attrition_codes - {"-"}, crosswalks))
 ```
