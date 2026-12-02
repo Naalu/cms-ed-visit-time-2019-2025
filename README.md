@@ -1,12 +1,36 @@
 # Treated-and-released ED visit time at CMS-reporting hospitals, 2019 vs 2025
 
-Final project for STA 556 (Data Science Workflows, Northern Arizona University, Fall 2026).
+**At the 3,787 hospitals that reported CMS measure OP-18b in both 2019 and 2025, the typical hospital's median emergency-department visit for patients treated and sent home was 15.0 minutes longer in 2025 than in 2019 (95% bootstrap interval 14.0 to 16.0), about 11% of its 2019 time.**
 
-**Question.** Among hospitals that publicly reported CMS measure OP-18b for both calendar 2019 and calendar 2025, how much did a hospital's median emergency-department time for treated-and-released patients change?
+![Median change in OP-18b with 95% bootstrap intervals, overall and by 2018 ED volume tier](figures/r3_change_by_tier.png)
 
-**Status.** The data pipeline, attrition analysis and descriptive figures are done. The bootstrap estimate and the headline number go here once that section of the report is written. The analysis was pre-specified before any change score was computed: see [`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md) and the git tag [`plan-v1`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v1).
+- **Size.** Well past a 5-minute change treated as negligible, and right at a 15-minute benchmark for a meaningful operational change. Both thresholds were fixed before any change was computed.
+- **Breadth.** 64.6% of hospitals got slower by more than 5 minutes. Low-volume EDs changed least (median +10 minutes, against +19 to +21 in the other tiers).
+- **Check.** The same pipeline gives +2.0 minutes for the single year from 2018 to 2019. Two time points cannot say whether the 2019 to 2025 change came gradually or all at once.
+- **Benchmark, not a ranking.** A hospital's expected 2025 time given its 2019 time is about 21.6 + 0.96 × its 2019 time; out of sample, 80% of hospitals landed within −32.8 to +37.3 minutes of that value. It is a rough reference for one hospital and should not be used to rank hospitals.
+- **Limits.** These are hospitals that kept reporting, the data say nothing about why times changed, and OP-18b leaves out admitted patients and the boarding that affects them.
 
-**Report:** [`docs/report/analysis.html`](docs/report/analysis.html) (one self-contained file; download it and open it in a browser, or view it on GitHub Pages once Pages is turned on for the `docs/` folder).
+**Report:** [`docs/report/analysis.html`](docs/report/analysis.html), one self-contained file that opens offline (download it and open it in a browser, or view it on GitHub Pages once Pages serves the `docs/` folder). The analysis was pre-specified before any change score was computed: see [`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), the git tag [`plan-v1`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v1), and the plan's log of deviations.
+
+STA 556 final project (Data Science Workflows, Northern Arizona University, Fall 2026).
+
+## Reproduce
+
+From the repository root, with [uv](https://docs.astral.sh/uv/) installed:
+
+```bash
+uv sync
+uv run --with quarto-cli==1.11.9 quarto render
+```
+
+The second line fetches a pinned Quarto from PyPI, so no separate Quarto install is needed (with Quarto already installed, `uv run quarto render` does the same). The render reads only committed files, takes about 30 seconds, and writes `docs/report/analysis.html`, `figures/*.png` and `data/processed/analysis.csv`. Every random step uses seed 20261210 through named streams, so re-rendering reproduces every number, figure and table byte for byte; CI checks the figures and the table on every push. Without uv: `pip install -r requirements.txt`, then `quarto render`.
+
+To check the committed extracts against CMS again (this downloads about 70 MB of archives into `data/cache/`, which is not committed):
+
+```bash
+uv run python -m src.acquire            # verify only; refuses to overwrite anything that differs
+uv run python -m src.acquire --update   # rewrite the extracts and manifest
+```
 
 ## Data
 
@@ -22,49 +46,37 @@ Four fixed releases of the CMS Provider Data Catalog hospital archive (U.S. gove
 ## How the data become the analysis table
 
 ```mermaid
-flowchart LR
+flowchart TB
     A["CMS archive zips<br/>(4 releases)"] -->|"src/acquire.py<br/>verify windows + SHA-256"| B["data/raw/<br/>row extracts + manifest.json"]
     B -->|"src/clean.py<br/>parse CCN, scores,<br/>footnotes, tiers"| C[("SQLite<br/>(in memory)")]
     C -->|"sql/02_pivot_join.sql"| D["One row per hospital"]
     C -->|"sql/03_attrition.sql"| E["Attrition table"]
     D -->|"src/validate.py"| F["Matched pairs<br/>(analysis set)"]
+    E -->|"reconciled in validate"| F
     F --> G["Bootstrap, permutation,<br/>prediction"]
     G --> H["Report + figures"]
 ```
 
-- **Raw data.** `src/acquire.py` downloads each archive zip, checks that the OP-18b collection window inside it is the one the plan expects, and writes the OP-18b and ED-volume rows (every column, every value as published) to `data/raw/`. `data/raw/manifest.json` records each archive's URL and SHA-256 and the checksum of every extract. These extracts are committed, so rendering the report never touches the network.
+- **Raw data.** `src/acquire.py` downloads each archive zip, checks that the OP-18b collection window inside it is the one the plan expects, and writes the OP-18b and ED-volume rows (every column, every value as published) to `data/raw/`, with the hospital-information and footnote files copied whole. `data/raw/manifest.json` records each archive's URL and SHA-256 and the checksum of every extract.
 - **Cleaning.** Value rules live in Python (`src/clean.py`): a CCN must be exactly six digits or capital letters and is never padded; a score is usable only if it is a finite number above zero, and anything else keeps its reason ("Not Available", and so on); footnotes become sorted code lists. Each rule has its own test.
 - **Joins.** The long table (one row per release, measure and hospital) is loaded into an in-memory SQLite database with primary keys, so a duplicate hospital within a release stops the pipeline. One SQL query pivots it to one row per hospital and joins the volume tier and hospital type.
-- **Missing data.** The analysis uses hospitals with a usable score in both 2019 and 2025 (3,787 of 4,964 listed in either file). Nothing is imputed. A separate SQL query counts every hospital by its status in each year, and the report reconciles that count with the analysis table and compares the hospitals that dropped out with the ones that stayed.
+- **Missing data.** The analysis uses hospitals with a usable score in both 2019 and 2025 (3,787 of 4,964 listed in either file). Nothing is imputed. A separate SQL query counts every hospital by its status in each year; the report reconciles that count with the analysis table and compares the hospitals that left and joined with the ones that stayed.
 - **Checks.** `src/validate.py` turns each assumption (unique CCNs, positive whole-minute scores, known tier labels, attrition totals) into a named pass/fail check. The report will not render if one fails.
 
-## Reproduce
+## Methods in one paragraph
 
-From the repository root, with [uv](https://docs.astral.sh/uv/) and [Quarto](https://quarto.org/) installed:
-
-```bash
-uv sync
-uv run quarto render
-```
-
-This renders `report/analysis.qmd` to `docs/report/analysis.html` and also writes `figures/*.png` and `data/processed/analysis.csv`. It takes about 15 seconds with Python 3.12.3 and Quarto 1.11.9. Without uv: `pip install -r requirements.txt`, then `quarto render`.
-
-To check the committed extracts against CMS again (this downloads about 70 MB of archives into `data/cache/`, which is not committed):
-
-```bash
-uv run python -m src.acquire            # verify only; refuses to overwrite anything that differs
-uv run python -m src.acquire --update   # rewrite the extracts and manifest
-```
+The estimand is the median of each hospital's own change, d = 2025 − 2019. Its interval comes from a paired bootstrap (10,000 resamples of hospitals, percentile interval, Monte Carlo error from 10 batches), cross-checked with a distribution-free sign-test interval. One pre-specified contrast, very-high- vs low-volume EDs, gets a within-tier bootstrap interval and a permutation test. Sensitivity rows drop critical access hospitals, shortened collection periods and small chart samples, and rerun the pipeline on 2018 to 2019. A secondary, ungraded section predicts 2025 from history with state-grouped cross-validation. Section 5.5 of the report explains each choice against the alternatives.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `ANALYSIS_PLAN.md` | Pre-specified estimand, rules and methods (tag `plan-v1`) |
+| `ANALYSIS_PLAN.md` | Pre-specified estimand, rules and methods (tag `plan-v1`), with a log of deviations |
+| `DESIGN.md` | Stage contracts, module split, random streams, technology choices and trade-offs |
 | `data/raw/` | Committed CMS extracts and `manifest.json` |
 | `data/processed/` | `analysis.csv`, one row per matched hospital (written by the render) |
 | `sql/` | Staging schema, pivot/join, attrition |
-| `src/` | `config`, `acquire`, `clean`, `validate`, `describe`, `plots` |
+| `src/` | `config`, `acquire`, `clean`, `validate`, `describe`, `resample`, `inference`, `predict`, `plots` |
 | `tests/` | pytest suite, one file per module |
 | `report/` | Quarto source |
 | `docs/` | Rendered report |
@@ -72,7 +84,7 @@ uv run python -m src.acquire --update   # rewrite the extracts and manifest
 
 ## Tests and CI
 
-`uv run pytest` runs the test suite (under 10 seconds). Expected values in the tests are worked out by hand from small synthetic tables, not copied from the code's output. GitHub Actions runs Ruff (lint and format), mypy and pytest on every push.
+`uv run pytest` runs about 180 tests in under 10 seconds. Expected values are worked out by hand or from theory before the code runs against them: exact enumeration for the permutation test, the closed-form plug-in SE for the bootstrap, exact binomial tables for the sign-test interval, and small hand-built hospital tables for every data rule. GitHub Actions runs Ruff (lint and format), mypy and pytest on every push, then renders the report from scratch and fails if any figure or the analysis table changes.
 
 ---
 

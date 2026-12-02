@@ -43,6 +43,7 @@ Each stage has a fixed contract:
 | `describe` | Descriptive tables and the facts behind the report's sentences | `reporting_groups`, `selection_facts`, `link_lost_by_address`, `display_table` |
 | `resample` | Generic bootstrap and permutation machinery | `bootstrap`, `bootstrap_difference`, `permutation_test`, `task_rng`, `BootstrapResult` |
 | `inference` | The plan's analyses: who enters each one, and how it is read | `primary_analysis`, `tier_contrast`, `sensitivity_rows`, `threshold_reading` |
+| `predict` | Secondary, ungraded prediction analysis | `Predictor` protocol, `LeastSquaresModel`, two baselines, `grouped_folds`, `cross_validate` → `CVResult` |
 | `plots` | One function per figure, one shared theme | `Theme`, `plot_*`, `save_figure` |
 
 `resample` knows nothing about hospitals and `inference` knows nothing about resampling internals. That split keeps the statistics testable against textbook answers (exact enumeration, closed-form standard errors) and keeps the population rules (which hospitals enter the tier contrast, what row C drops) in one place where they can be tested on small hand-made tables.
@@ -52,7 +53,7 @@ Each stage has a fixed contract:
 The rule: a class when there is state, or when a bundle of values always travels together; a plain function for every transformation and statistic.
 
 - **Frozen dataclasses for settings and results.** `AnalysisConfig` replaces module-level constants, so a test can run the real code with B = 400 instead of 10,000 by passing a different config. `BootstrapResult`, `PermutationResult`, `PrimaryResult` and `ValidationReport` bundle an estimate with its replicates, interval and Monte Carlo summary; tables and figures read the same object, so each number is computed once.
-- **One real class with behaviour, `CmsArchiveClient`.** It holds an HTTP session, a base URL and a cache directory, which its listing, download and verification methods share.
+- **Classes with behaviour where state is real.** `CmsArchiveClient` holds an HTTP session, a base URL and a cache directory, which its listing, download and verification methods share. The prediction models (`LeastSquaresModel`, `TrainingMedianModel`, `NationalShiftModel`) are fitted objects: fitting creates coefficients, fill values and a condition number. They share a `typing.Protocol`, `Predictor`, so `cross_validate` accepts any of them.
 - **Everything else is a function.** Cleaning and statistics have no state; wrapping them in classes would add ceremony and make them harder to test.
 
 ## Randomness
@@ -81,7 +82,8 @@ The report imports `from src.<module> import ...` with `execute-dir: project`, t
 | Quarto | Jupyter notebook | Computed inline values, one offline HTML file, GitHub Pages from `docs/` | Needs a Quarto install; the committed HTML is the fallback |
 | matplotlib | seaborn; Plotly; Altair | Full control, PNGs for the README, one theme for every figure | No interactivity, which the question does not need |
 | Mermaid for the pipeline diagram | A drawn image | Plain text in git; renders on GitHub and in Quarto | Limited styling |
-| Ruff, mypy, pytest, GitHub Actions | No checks; tox or nox | Standard tools; lint, types and tests run on every push | mypy runs in strict mode only on `config`, `resample` and `inference`, where the types carry the most meaning |
+| NumPy `lstsq` for the prediction models | statsmodels; scikit-learn; gradient boosting | Transparent, in course scope, and gives the condition number directly | No built-in standard errors (the state bootstrap covers that). Boosting was rejected: about 3,800 rows, a handful of features, and the question is persistence, not maximum accuracy |
+| Ruff, mypy, pytest, GitHub Actions | No checks; tox or nox | Standard tools; lint, types and tests run on every push, and CI also renders the report and checks the figures are unchanged | mypy runs in strict mode only on `config`, `resample`, `inference` and `predict`, where the types carry the most meaning |
 
 ## Testing approach
 

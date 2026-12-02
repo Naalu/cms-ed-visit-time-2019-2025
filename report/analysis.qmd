@@ -472,7 +472,9 @@ import importlib
 import inspect
 
 module_rows = []
-for name in ["config", "acquire", "clean", "validate", "describe", "resample", "inference", "plots"]:
+for name in [
+    "config", "acquire", "clean", "validate", "describe", "resample", "inference", "predict", "plots"
+]:
     module = importlib.import_module(f"src.{name}")
     public = [
         member_name

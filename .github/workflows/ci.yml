@@ -1,8 +1,8 @@
 name: CI
 
-# Lint, type-check and test on every push and pull request. The report is
-# not rendered here: rendering needs Quarto and takes longer, and it is
-# checked by the fresh-clone render described in the README instead.
+# Lint, type-check and test on every push and pull request; then render
+# the report from scratch and check that the figures and the analysis table
+# come out byte-identical to the committed ones.
 on:
   push:
   pull_request:
@@ -35,3 +35,24 @@ jobs:
 
       - name: Test (pytest)
         run: uv run pytest
+
+  render:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python and locked dependencies
+        run: uv sync --locked
+
+      - name: Render the report (Quarto from PyPI, pinned)
+        run: uv run --with quarto-cli==1.11.9 quarto render
+
+      - name: Figures and analysis table are reproduced exactly
+        run: git diff --exit-code -- figures data/processed

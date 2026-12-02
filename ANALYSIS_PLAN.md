@@ -128,4 +128,22 @@ The conclusion states where the interval lies relative to both thresholds.
 
 ## Deviations
 
-None yet.
+Everything above this heading is unchanged since the tag `plan-v1`. Changes and clarifications made afterwards are logged here, with the reason. None of them changes the primary estimand, the matched set, or a pre-specified method.
+
+**Clarifications** (cases the plan did not cover)
+
+1. **Hospitals with no 2018 tier in the prediction model (M2).** The plan gives "not available" its own tier indicator but does not say what to do with hospitals absent from the 2020-01-04 release (3 matched hospitals). They are grouped with "not available".
+2. **Monte Carlo error of the mean's interval endpoints.** The plan's "number of batches that reproduce an endpoint exactly" is meaningful on the median's half-minute lattice but is always zero for the continuous mean. The report gives the mean's endpoint Monte Carlo SEs, sd(batch endpoints) / √10, instead.
+3. **Threshold bands for the descriptive table.** A change of exactly ±15 minutes is counted in the "15 or more" band on both sides.
+
+**Additions** (reported beside the plan's analyses, not in place of them)
+
+1. A distribution-free sign-test (order-statistic) interval for median(d), as a cross-check on the bootstrap interval.
+2. A descriptive address-and-ZIP linkage of lost hospitals to CCNs that appeared after 2019, to explain attrition. The analysis set still matches on CCN exactly.
+3. Exploratory bootstrap intervals for median(d) within each 2018 tier, shown in the communication figure, with no p-values.
+4. A table of the largest scores in any year, beside the plan's five largest |d_i|.
+
+**Corrected during the analysis** (the report now follows the plan)
+
+1. An early draft applied the mean-leads rule to sensitivity row B. The plan applies it to the primary estimate only, so row B reports the median, with the mean beside it.
+2. An early draft omitted the median relative change. It is now reported as a descriptive figure.
