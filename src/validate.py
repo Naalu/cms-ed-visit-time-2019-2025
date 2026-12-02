@@ -105,8 +105,10 @@ def validate_analysis_table(
         Output of ``clean.build_staged_data(...).hospitals`` (one row per
         hospital listed in either outcome file).
     attrition
-        Output of ``sql/03_attrition.sql``. It is computed by a separate
-        query, so reconciling it with ``hospitals`` checks both.
+        Output of ``sql/03_attrition.sql``. It reads the same staged table
+        with a separate query, so reconciling it with ``hospitals`` catches
+        join fan-out or rows lost in the pivot; it cannot catch a parsing
+        error, which both queries would share.
     config
         Supplies the expected matched count, its tolerance and the tier levels.
     """
