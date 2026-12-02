@@ -169,7 +169,7 @@ save_figure(plot_estimand_schematic(theme), config.figures_dir / "p3_estimand.pn
 
 ## Practical thresholds
 
-A change can be real without mattering. Two thresholds were fixed in the plan before any change score was computed, and the conclusion states where the interval falls relative to both.
+Two thresholds, fixed in the plan before any change score was computed, say how large a change has to be to matter. The conclusion states where the interval falls relative to both.
 
 - **±5 minutes, negligible.** About 4% of the 2018–19 hospital median. There is no established minimal important difference for ED length of stay, so this is a judgment: a change this small is within what a hospital would not notice.
 - **15 minutes, operational benchmark.** The conservative end of the pooled effect of physician-in-triage, a common ED flow intervention, on total ED length of stay for all patients: −21.9 minutes (95% CI −28.4 to −15.4; [Devia Jaramillo et al., *BMC Emergency Medicine* 2025;25:25](https://pmc.ncbi.nlm.nih.gov/articles/PMC11841229/)). It is also within the range of risk-adjusted structural differences in OP-18b between hospitals ([Sun et al., *Annals of Emergency Medicine* 2016;67:509–516](https://pmc.ncbi.nlm.nih.gov/articles/PMC4690810/); for example, +14.4 minutes for teaching hospitals and +21.9 for the highest admission-volume quartile, from 2012 data). A 15-minute change is about what a hospital could expect to win or lose through a deliberate change in how its ED runs.
@@ -563,8 +563,8 @@ Markdown(
     f"{config.operational_threshold_min:g} minutes or more. Only "
     f"{share.iloc[2]:.1%} changed by {config.negligible_threshold_min:g} minutes "
     f"or less, and {faster_5:.1%} got faster by more than "
-    f"{config.negligible_threshold_min:g}. The shift was broad, not driven by a "
-    f"few hospitals."
+    f"{config.negligible_threshold_min:g}. The shift was spread across most "
+    f"hospitals instead of coming from a few large changes."
 )
 ```
 
@@ -674,7 +674,7 @@ Markdown(
     f"**Result.** The median hospital's treated-and-released ED time was "
     f"**{lead.estimate:.1f} minutes longer in 2025 than in 2019 (95% interval "
     f"{lead.interval[0]:.1f} to {lead.interval[1]:.1f})**. The interval is "
-    f"{reading}: the change is clearly larger than the "
+    f"{reading}: the change is larger than the "
     f"{config.negligible_threshold_min:g}-minute negligible threshold, and the "
     f"data cannot say whether it is above or below the "
     f"{config.operational_threshold_min:g}-minute benchmark. The mean change is "
@@ -778,7 +778,7 @@ save_figure(
 
 **Why the two distributions sit in different places.** The permutation test builds the world where tier does not matter: it pools the two tiers' changes and deals them out again at random, so any difference between the shuffled groups is chance, and $T^*$ centers on zero. The bootstrap keeps each tier's own changes and asks how much $T$ would vary in another sample of hospitals like these, so it centers near the observed $T$. The test answers "could a difference this large be chance?"; the interval answers "how large is the difference?".
 
-**What the test does and does not show.** Under its null, that the two tiers have identical distributions of change, the test is valid and its Type I error is at most α. That null is broader than "equal medians". `{python} f"The two tiers differ in spread too: the interquartile range of the change is {iqr_low:.1f} minutes in the low tier and {iqr_high:.1f} in the very-high tier,"` so a small p could reflect a difference in spread as well as in location. The claim about medians therefore rests on the bootstrap interval, which is reported first. Hospitals in the same state share payers, policy and labor markets, which weakens exchangeability; the p-value should be read as strong evidence of a difference, not as an exact error rate.
+**What the test does and does not show.** Under its null, that the two tiers have identical distributions of change, the test is valid and its Type I error is at most α. That null is broader than "equal medians". `{python} f"The two tiers differ in spread too: the interquartile range of the change is {iqr_low:.1f} minutes in the low tier and {iqr_high:.1f} in the very-high tier,"` so a small p could reflect a difference in spread as well as in location. The claim about medians therefore rests on the bootstrap interval, which is reported first. Hospitals in the same state share payers, policy and labor markets, which weakens exchangeability; the p-value should be read as strong evidence of a difference, without an exact error rate attached.
 
 ## What the interval covers {#sec-coverage}
 
@@ -975,7 +975,7 @@ Markdown(
     f"time as {m1.coef_[0]:.1f} + {m1.coef_[1]:.2f} × its 2019 time. Out of "
     f"sample, {config.prediction_interval_level:.0%} of hospitals landed between "
     f"{signed(band_low, 1)} and {signed(band_high, 1)} minutes of that expected "
-    f"value, so the benchmark is a rough guide for one hospital, not a target. "
+    f"value, so the benchmark is only a rough guide for one hospital. "
     f"It should not be used to rank hospitals.\n\n"
     f"**Caveats.** The 2019 value is itself a noisy sample of charts, which pulls "
     f"a fitted slope toward zero; the 2018 to 2019 correlation of "
@@ -1049,7 +1049,7 @@ The test suite (`uv run pytest`) checks the statistics against known answers and
 **Who is in the data**
 
 - **Hospitals that reported in both years.** Section 2 shows the matched set is typical of 2019 reporters but leaves out a group of small, fast EDs that reported only in 2025 (mostly critical access hospitals), and some hospitals that changed CCN when they converted to critical access or Rural Emergency Hospital status. The estimate should not be read as the change for every ED reporting today.
-- **Matching on CCN.** The plan matches on CCN exactly. Address linkage suggests a few dozen hospitals were renumbered rather than closed; they are counted as lost.
+- **Matching on CCN.** The plan matches on CCN exactly. Address linkage suggests a few dozen hospitals were renumbered instead of closed; they are counted as lost.
 - **Volume and hospital type overlap.** Most critical access hospitals are in the low-volume tier, so the tier contrast cannot separate volume from hospital type; row A shows part of the difference remains without critical access hospitals.
 
 **What the measure covers**
