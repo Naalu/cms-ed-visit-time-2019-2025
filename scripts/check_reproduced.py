@@ -47,7 +47,10 @@ def main() -> int:
     failures = 0
     figures = Path("figures")
     for path in sorted([*figures.glob("*.png"), *figures.glob("extensions/*.png")]):
-        ok, detail = same_pixels(path)
+        try:
+            ok, detail = same_pixels(path)
+        except subprocess.CalledProcessError:
+            ok, detail = False, "not committed at HEAD"
         failures += not ok
         print(f"{'ok  ' if ok else 'DIFF'} {path}: {detail}")
     table = Path("data/processed/analysis.csv")
