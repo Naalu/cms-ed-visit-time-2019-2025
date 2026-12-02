@@ -35,8 +35,10 @@ from src.plots import (
     plot_change_by_tier,
     plot_change_histogram,
     plot_estimand_schematic,
+    plot_mae_differences,
     plot_paired_scatter,
     plot_permutation_and_bootstrap,
+    plot_persistence,
     plot_sensitivity,
     save_figure,
     signed,
@@ -220,3 +222,33 @@ def test_permutation_figure_and_sensitivity_forest_render(tmp_path: Path) -> Non
     labels = [t.get_text() for t in forest.axes[0].get_yticklabels()]
     assert len(labels) == 1 + len(rows)
     _saves(forest, tmp_path)
+
+
+def test_mae_differences_draws_each_comparison(tmp_path: Path) -> None:
+    table = pd.DataFrame(
+        {
+            "comparison": ["MAE(B0) \u2212 MAE(B1)", "MAE(B1) \u2212 MAE(M1)"],
+            "difference (min)": [18.0, -0.1],
+            "lower": [15.0, -0.2],
+            "upper": [21.0, 0.0],
+        }
+    )
+    figure = plot_mae_differences(table, THEME)
+    labels = [t.get_text() for t in figure.axes[0].get_yticklabels()]
+    assert labels == table["comparison"].tolist()
+    low, high = figure.axes[0].get_xlim()
+    assert low < -0.2 and high > 21.0  # every interval is inside the axis
+    _saves(figure, tmp_path)
+
+
+def test_persistence_quintile_lines_join_group_means(tmp_path: Path) -> None:
+    before = np.arange(100.0, 200.0)
+    frame = pd.DataFrame({"op18b_2019_min": before, "op18b_2025_min": before + 10})
+    figure = plot_persistence(frame, 10.0, 1.0, THEME)
+    right = figure.axes[1]
+    starts = sorted(
+        float(np.asarray(line.get_ydata())[0]) for line in right.get_lines()
+    )
+    # Quintiles of 100..199 have means 109.5, 129.5, ..., 189.5.
+    assert starts == pytest.approx([109.5, 129.5, 149.5, 169.5, 189.5])
+    _saves(figure, tmp_path)
