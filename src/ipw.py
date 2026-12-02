@@ -159,7 +159,14 @@ def fit_logistic(
         an error in itself; ``truncated_inverse_weights`` refuses a zero
         probability for a matched hospital.
     """
-    x = np.column_stack([np.ones(len(design)), design])
+    # Fit on standardized columns, so a squared term in minutes squared and
+    # 0/1 indicators are on comparable scales and the information matrix is
+    # well conditioned; the coefficients are converted back at the end.
+    design = np.asarray(design, dtype=np.float64)
+    center, scale = design.mean(axis=0), design.std(axis=0)
+    if (scale == 0).any():
+        raise PropensityModelError("a covariate column is constant")
+    x = np.column_stack([np.ones(len(design)), (design - center) / scale])
     y = np.asarray(outcome, dtype=np.float64)
     beta = np.zeros(x.shape[1])
     for _ in range(max_iter):
@@ -172,7 +179,8 @@ def fit_logistic(
             raise PropensityModelError("singular information matrix") from error
         beta = beta + step
         if np.max(np.abs(step)) < tol:
-            return beta
+            slopes = beta[1:] / scale
+            return np.concatenate([[beta[0] - slopes @ center], slopes])
     raise PropensityModelError(f"Newton's method did not converge in {max_iter} steps")
 
 
@@ -324,6 +332,52 @@ class IPWResult:
         return text
 
 
+def sparse_levels(
+    covariates: pd.DataFrame, matched: NDArray[np.bool_], minimum: int
+) -> dict[str, int]:
+    """Covariate levels with fewer than ``minimum`` lost hospitals.
+
+    Checks every level of each categorical covariate, including the
+    reference level (rows where all of that covariate's indicators are 0),
+    and both levels of critical access status. ``SPARSE_LEVEL_RULE`` is the
+    plan-v2 deviation that sets ``minimum``.
+
+    Returns
+    -------
+    dict
+        Level name to its count of lost hospitals, for each level under
+        ``minimum`` (empty when every level passes).
+    """
+    lost = ~np.asarray(matched)
+    names = [str(column) for column in covariates.columns]
+    groups: list[tuple[list[str], str]] = [
+        ([c for c in names if c.startswith("tier: ")], f"tier: {REFERENCE_TIER}"),
+        ([c for c in names if c.startswith("region: ")], f"region: {REFERENCE_REGION}"),
+        (["critical access"], "not critical access"),
+    ]
+    counts: dict[str, int] = {}
+    for columns, reference in groups:
+        indicators = covariates[columns].to_numpy(dtype=bool)
+        for column, values in zip(columns, indicators.T, strict=True):
+            counts[column] = int((values & lost).sum())
+        counts[reference] = int((~indicators.any(axis=1) & lost).sum())
+    return {level: n for level, n in counts.items() if n < minimum}
+
+
+def is_balanced(
+    balance: pd.DataFrame, ess: float, n_matched: int, extension: ExtensionConfig
+) -> bool:
+    """Apply plan-v2's rule for whether the weighted row is interpreted.
+
+    Every covariate's weighted |SMD| must be at most the plan's limit, and
+    the effective sample size at least the plan's share of the matched set.
+    """
+    return bool(
+        (balance["SMD after"].abs() <= extension.max_weighted_smd).all()
+        and ess >= extension.min_ess_fraction * n_matched
+    )
+
+
 def _weighted_change_median(
     reporters: pd.DataFrame,
     config: AnalysisConfig,
@@ -356,6 +410,11 @@ def ipw_analysis(
     estimate, weights, probabilities, matched, covariates = _weighted_change_median(
         reporters, config, extension
     )
+    too_sparse = sparse_levels(covariates, matched, SPARSE_LEVEL_RULE)
+    if too_sparse:
+        raise PropensityModelError(
+            f"levels with fewer than {SPARSE_LEVEL_RULE} lost hospitals: {too_sparse}"
+        )
     rng = task_rng(config.seed, "ipw")
     n = len(reporters)
     replicates = np.empty(extension.n_ipw_bootstrap)
@@ -372,10 +431,7 @@ def ipw_analysis(
     )
     balance = standardized_differences(covariates, matched, weights)
     ess = kish_ess(weights)
-    balanced = bool(
-        (balance["SMD after"].abs() <= extension.max_weighted_smd).all()
-        and ess >= extension.min_ess_fraction * int(matched.sum())
-    )
+    balanced = is_balanced(balance, ess, int(matched.sum()), extension)
     return IPWResult(
         median=median,
         n_reporters=n,

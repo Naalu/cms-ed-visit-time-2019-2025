@@ -17,9 +17,11 @@ from src.ipw import (
     census_region,
     fit_logistic,
     ipw_analysis,
+    is_balanced,
     kish_ess,
     predict_logistic,
     propensity_covariates,
+    sparse_levels,
     standardized_differences,
     truncated_inverse_weights,
     weighted_median,
@@ -196,7 +198,7 @@ def _hospitals(n: int, seed: int, *, selective: bool) -> pd.DataFrame:
     tiers = rng.choice(["low", "medium", "high", "very high", "not available"], size=n)
     change = rng.integers(5, 26, size=n).astype(float)
     # Missing completely at random, or more often lost when slow in 2019.
-    p_keep = 0.9 if not selective else 1 / (1 + np.exp((x19 - 260) / 40))
+    p_keep = 0.8 if not selective else 1 / (1 + np.exp((x19 - 260) / 40))
     kept = rng.uniform(size=n) < p_keep
     return pd.DataFrame(
         {
@@ -210,10 +212,11 @@ def _hospitals(n: int, seed: int, *, selective: bool) -> pd.DataFrame:
 
 
 def test_ipw_under_random_loss_is_balanced_and_close_to_the_plain_median() -> None:
-    hospitals = _hospitals(800, 1, selective=False)
+    # Large enough that every level has at least 20 lost hospitals.
+    hospitals = _hospitals(2000, 1, selective=False)
     result = ipw_analysis(hospitals, CONFIG, EXTENSION)
     plain = hospitals["change_min"].median()
-    assert result.n_reporters == 800
+    assert result.n_reporters == 2000
     assert result.n_matched == hospitals["change_min"].notna().sum()
     assert result.balanced
     assert abs(result.median.estimate - plain) <= 1.0
@@ -223,16 +226,16 @@ def test_ipw_under_random_loss_is_balanced_and_close_to_the_plain_median() -> No
 
 
 def test_ipw_is_reproducible_and_skips_hospitals_without_a_2019_score() -> None:
-    hospitals = _hospitals(600, 2, selective=True)
+    hospitals = _hospitals(2000, 2, selective=True)
     hospitals.loc[:9, "op18b_2019_min"] = np.nan
     first = ipw_analysis(hospitals, CONFIG, EXTENSION)
     second = ipw_analysis(hospitals, CONFIG, EXTENSION)
-    assert first.n_reporters == 590
+    assert first.n_reporters == 1990
     np.testing.assert_array_equal(first.median.replicates, second.median.replicates)
 
 
 def test_reading_declines_when_unbalanced_and_flags_a_large_shift() -> None:
-    result = ipw_analysis(_hospitals(400, 3, selective=False), CONFIG, EXTENSION)
+    result = ipw_analysis(_hospitals(2000, 3, selective=False), CONFIG, EXTENSION)
     unbalanced = dataclasses.replace(result, balanced=False)
     assert unbalanced.reading(15.0, CONFIG) == "not balanced, so not interpreted"
     balanced = dataclasses.replace(result, balanced=True)
@@ -240,3 +243,78 @@ def test_reading_declines_when_unbalanced_and_flags_a_large_shift() -> None:
     assert "differs from the primary median" in balanced.reading(far, CONFIG)
     near = result.median.estimate + 4.5
     assert "differs" not in balanced.reading(near, CONFIG)
+
+
+def test_sparse_levels_counts_every_level_including_the_references() -> None:
+    reporters = pd.DataFrame(
+        {
+            "op18b_2019_min": np.linspace(100, 200, 8),
+            "tier_2018": [
+                "low",
+                "low",
+                "medium",
+                "high",
+                "very high",
+                None,
+                "low",
+                "low",
+            ],
+            "state": ["NY", "NY", "OH", "TX", "AZ", "PR", "NY", "OH"],
+            "is_critical_access": [
+                False,
+                True,
+                False,
+                False,
+                False,
+                False,
+                False,
+                False,
+            ],
+        }
+    )
+    matched = np.array([False, False, True, False, True, False, True, True])
+    covariates = propensity_covariates(reporters, CONFIG)
+    # Lost: rows 0 (low, NY, not CAH), 1 (low, NY, CAH), 3 (high, TX), 5 (none, PR).
+    counts = sparse_levels(covariates, matched, minimum=100)
+    assert counts["tier: low"] == 2
+    assert counts["tier: high or very high"] == 1
+    assert counts["tier: not available or missing"] == 1
+    assert counts["tier: medium"] == 0
+    assert counts["region: Northeast"] == 2
+    assert counts["region: South"] == 2  # TX and PR
+    assert counts["critical access"] == 1 and counts["not critical access"] == 3
+    assert sparse_levels(covariates, matched, minimum=0) == {}
+
+
+def test_too_sparse_a_level_stops_the_analysis() -> None:
+    with pytest.raises(PropensityModelError, match="fewer than 20 lost"):
+        ipw_analysis(_hospitals(300, 4, selective=False), CONFIG, EXTENSION)
+
+
+def test_balance_rule_at_its_edges() -> None:
+    limit, share = EXTENSION.max_weighted_smd, EXTENSION.min_ess_fraction
+    ok = pd.DataFrame({"SMD after": [limit, -limit, 0.0]})
+    assert is_balanced(ok, share * 100, 100, EXTENSION)  # both edges inclusive
+    too_far = pd.DataFrame({"SMD after": [0.0, -(limit + 1e-9)]})
+    assert not is_balanced(too_far, 100.0, 100, EXTENSION)
+    assert not is_balanced(ok, share * 100 - 1e-9, 100, EXTENSION)
+
+
+def test_logistic_fit_is_unchanged_by_rescaling_a_covariate() -> None:
+    rng = task_rng(5, "scale")
+    x = rng.normal(150, 40, 400)
+    y = (rng.uniform(size=400) < 1 / (1 + np.exp(-(x - 150) / 30))).astype(float)
+    centered = x - x.mean()
+    coef = fit_logistic(np.column_stack([centered, centered**2]), y)
+    coef_minutes = fit_logistic(
+        np.column_stack([centered / 60, (centered / 60) ** 2]), y
+    )
+    np.testing.assert_allclose(coef_minutes[1:], coef[1:] * [60, 3600], rtol=1e-8)
+    assert coef_minutes[0] == pytest.approx(coef[0])
+
+
+def test_constant_column_is_refused() -> None:
+    with pytest.raises(PropensityModelError, match="constant"):
+        fit_logistic(
+            np.column_stack([np.ones(10), np.arange(10.0)]), np.tile([0.0, 1.0], 5)
+        )
