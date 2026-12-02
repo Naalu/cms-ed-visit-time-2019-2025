@@ -170,7 +170,7 @@ def plot_attrition_funnel(steps: Sequence[tuple[str, int]], theme: Theme) -> Fig
             axis.text(
                 count + counts[0] * 0.01,
                 yi,
-                f"{count:,.0f}  ({share:.0%})",
+                f"{count:,.0f}  ({share:.1%})",
                 va="center",
                 color=theme.ink,
                 fontsize=9,
@@ -185,19 +185,27 @@ def plot_attrition_funnel(steps: Sequence[tuple[str, int]], theme: Theme) -> Fig
     return figure
 
 
+# Made-up values for the estimand schematic (P3). End labels are at least
+# 10 minutes apart so they do not overlap, and median(d) = +20 while the
+# change in the two years' medians is +5.
+SCHEMATIC_BEFORE_MIN = np.array([90, 115, 140, 165, 190, 215, 240], dtype=float)
+SCHEMATIC_CHANGE_MIN = np.array([60, 45, -10, 5, 30, 20, 15], dtype=float)
+
+
 def plot_estimand_schematic(theme: Theme) -> Figure:
     """Draw process figure P3: what d_i and median(d) mean, on made-up values.
 
     Seven made-up hospitals are drawn as 2019-to-2025 slopes; each slope's
-    change d_i is labelled, and the median of the d_i is marked. Using
-    illustrative values keeps the schematic about the definition, with no
-    risk of identifying a real hospital.
+    change d_i is labelled, and the median of the d_i is marked next to the
+    change in the two years' medians. The values are chosen so those two
+    differ, which is the point of the figure. Illustrative values also keep
+    the schematic about the definition, with no risk of identifying a real
+    hospital.
     """
-    # Chosen so no two lines cross or have overlapping end labels.
-    before = np.array([90, 115, 140, 165, 190, 215, 240], dtype=float)
-    change = np.array([-10, 5, 15, 20, 30, 45, 60], dtype=float)
+    before, change = SCHEMATIC_BEFORE_MIN, SCHEMATIC_CHANGE_MIN
     after = before + change
     median_change = float(np.median(change))
+    change_in_medians = float(np.median(after) - np.median(before))
     with theme.activate():
         figure, (left, right) = plt.subplots(
             1, 2, figsize=(theme.width_in, 3.2), width_ratios=[1.3, 1]
@@ -243,6 +251,32 @@ def plot_estimand_schematic(theme: Theme) -> Figure:
             f"median d = {signed(median_change)}",
             theme.orange,
             theme,
+        )
+        right.axvline(
+            change_in_medians,
+            color=theme.ink_secondary,
+            linewidth=1,
+            linestyle=(0, (4, 3)),
+        )
+        # The label sits in the empty lower-right corner, with a leader to
+        # its line, so it cannot run into the median label or line.
+        right.annotate(
+            f"change in medians = {signed(change_in_medians)}",
+            xy=(change_in_medians, 0.2),
+            xycoords=("data", "axes fraction"),
+            xytext=(0.98, 0.2),
+            textcoords="axes fraction",
+            ha="right",
+            va="center",
+            fontsize=8,
+            color=theme.ink_secondary,
+            arrowprops={
+                "arrowstyle": "-",
+                "color": theme.ink_secondary,
+                "linewidth": 0.8,
+                "shrinkA": 2,
+                "shrinkB": 0,
+            },
         )
         right.set_yticks([])
         right.set_xlabel("$d_i$ (minutes), sorted")

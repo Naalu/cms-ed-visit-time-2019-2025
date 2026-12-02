@@ -20,6 +20,8 @@ from matplotlib.figure import Figure
 
 from src.config import AnalysisConfig
 from src.plots import (
+    SCHEMATIC_BEFORE_MIN,
+    SCHEMATIC_CHANGE_MIN,
     Theme,
     plot_attrition_funnel,
     plot_change_histogram,
@@ -88,7 +90,13 @@ def test_funnel_draws_one_bar_per_step(tmp_path: Path) -> None:
     _saves(figure, tmp_path)
 
 
-def test_schematic_renders(tmp_path: Path) -> None:
+def test_schematic_values_separate_the_two_estimands(tmp_path: Path) -> None:
+    after = SCHEMATIC_BEFORE_MIN + SCHEMATIC_CHANGE_MIN
+    # The figure exists to show median(d) differs from the change in medians.
+    assert np.median(SCHEMATIC_CHANGE_MIN) == 20.0
+    assert np.median(after) - np.median(SCHEMATIC_BEFORE_MIN) == 5.0
+    gaps = np.diff(np.sort(after))
+    assert gaps.min() >= 10  # end labels cannot overlap
     _saves(plot_estimand_schematic(THEME), tmp_path)
 
 
@@ -112,7 +120,32 @@ def test_paired_scatter_has_one_panel_per_tier_and_counts_hidden_rows(
         np.asarray(axis.collections[0].get_offsets()).shape[0] for axis in figure.axes
     )
     notes = [text.get_text() for text in figure.texts]
-    # 30 rows have no tier; at most 0.5% of points can be clipped.
     assert any("30 without a 2018 volume tier" in note for note in notes)
-    assert plotted <= 4 * 30 and plotted >= 4 * 30 - 2
-    _saves(figure, tmp_path)
+    # Every tiered row is either plotted or counted in the note.
+    clipped = 4 * 30 - plotted
+    if clipped:
+        assert any(f"{clipped} beyond" in note for note in notes)
+    else:
+        assert not any("beyond" in note for note in notes)
+
+
+def test_paired_scatter_counts_clipped_points_exactly() -> None:
+    # Deterministic values: 2019 in 100-129, 2025 ten minutes later, so the
+    # 99.5th percentile rounds up to 150 and nothing but the planted point
+    # (2025 = 2,000) lies beyond it.
+    before = np.tile(np.arange(100.0, 130.0), 4)
+    matched = pd.DataFrame(
+        {
+            "op18b_2019_min": before,
+            "op18b_2025_min": before + 10,
+            "tier_2018": np.repeat(CONFIG.tier_levels, 30),
+        }
+    )
+    matched.loc[0, "op18b_2025_min"] = 2_000.0
+    figure = plot_paired_scatter(matched, CONFIG, THEME)
+    plotted = sum(
+        np.asarray(axis.collections[0].get_offsets()).shape[0] for axis in figure.axes
+    )
+    notes = " ".join(text.get_text() for text in figure.texts)
+    assert plotted == 4 * 30 - 1
+    assert "1 beyond 150 min" in notes
