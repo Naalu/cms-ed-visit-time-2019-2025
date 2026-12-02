@@ -27,6 +27,7 @@ from src.ipw import (
     ipw_analysis,
     predict_logistic,
     propensity_covariates,
+    sparse_levels,
     standardized_differences,
     truncated_inverse_weights,
 )
@@ -109,6 +110,8 @@ by_release = scores.groupby("year").size()
 releases = {spec.op18b_window.start.year: spec.release_date for spec in EXTENSION_SNAPSHOTS}
 in_panel = table["in_panel"]
 selection = selection_comparison(table, config)
+headline = selection.loc["median change 2019 to 2025 (min)"]
+assert headline["five-year panel"] == headline["matched set"]  # "does not move"
 Markdown(
     f"The 2021 values come from the {releases[2021]:%Y-%m-%d} release and the 2023 "
     f"values from the {releases[2023]:%Y-%m-%d} release, which list "
@@ -194,6 +197,9 @@ reporter_jump = all_reporters.loc[2021, "median (min)"] - all_reporters.loc[2019
 panel_jump = trajectory.levels[2021].estimate - trajectory.levels[2019].estimate
 assert abs(reporter_jump - panel_jump) <= 3  # "a similar jump"
 assert recent.interval[1] < 0  # "a small decline"
+assert trajectory.early_reading == "most of the change had arrived by 2021"
+assert share.interval[0] > extension.early_share_cutoffs[1]  # "lies above"
+assert trajectory.recent_reading == "roughly flat since 2023"
 reporter_ease = all_reporters.loc[2025, "median (min)"] - all_reporters.loc[2023, "median (min)"]
 panel_ease = lv[2025] - lv[2023]
 assert reporter_ease < panel_ease < 0  # "falls more among all reporters"
@@ -267,6 +273,7 @@ lost = ipw.n_reporters - ipw.n_matched
 worst = ipw.balance["SMD after"].abs().max()
 worst_before = ipw.balance["SMD before"].abs().max()
 assert ipw.balanced and worst <= extension.max_weighted_smd
+assert 0.7 <= ipw.c_statistic < 0.8  # "moderately well"
 Markdown(
     f"**Question.** Does the {lead.estimate:+.1f}-minute estimate hold beyond the "
     f"hospitals that kept reporting? Of the {ipw.n_reporters:,} hospitals with a usable "
@@ -364,6 +371,18 @@ squared = "2019 value squared"
 squared_all = ipw.balance.loc[squared, "SMD after"]
 squared_rest = standardized_differences(rest_x, rest_matched, rest_w).loc[squared, "SMD after"]
 assert abs(squared_rest) < abs(squared_all) / 2
+movement = (ipw.balance["SMD before"].abs() - ipw.balance["SMD after"].abs()).abs()
+assert movement.idxmin() == squared  # "the one covariate weighting barely moves"
+all_x = propensity_covariates(reporters.reset_index(drop=True), config)
+all_matched = reporters["change_min"].notna().to_numpy()
+all_p = predict_logistic(
+    all_x.to_numpy(dtype=float),
+    fit_logistic(all_x.to_numpy(dtype=float), all_matched.astype(float)),
+)
+far_p = all_p[reporters.index.get_loc(far.name)]
+assert far_p < 1e-6  # "a fitted probability of about zero"
+lost_counts = sparse_levels(all_x, all_matched, minimum=10**9)  # every level's count
+assert min(lost_counts.values()) == lost_counts["tier: high or very high"]
 Markdown(
     f"One lost hospital had a 2019 value of {far['op18b_2019_min']:,.0f} minutes, "
     f"{far['op18b_2019_min'] / reporters['op18b_2019_min'].median():.0f} times the median. "
@@ -382,7 +401,8 @@ Markdown(
     f"diverge and the fit would fail. Judged from counts alone before any weighted "
     f"estimate, the six territory hospitals (all in Puerto Rico; three lost) join the "
     f"South, and the 'very high' 2018 tier (seven lost) joins 'high', which with 16 lost "
-    f"was also under 20; the merged level has 23."
+    f"was also under 20. The merged level has {lost_counts['tier: high or very high']}, "
+    f"the smallest count of lost hospitals in any level."
 )
 ```
 
@@ -436,6 +456,8 @@ check_ci = tuple(100 * x for x in clopper_pearson(check_hits, check_n, config.ci
 assert check_ci[0] <= exact_cov[p1] <= check_ci[1]  # "in line with the exact value"
 # Directional claims below.
 assert boot0["misses above"] == sign0["misses above"] == 0
+assert all(abs(r["misses below"] - r["misses above"]) <= 2 for r in (boot1, sign1))
+assert all(20 <= r["endpoint at the median (%)"] <= 30 for r in (boot0, sign0))
 assert min(boot0["endpoint at the median (%)"], sign0["endpoint at the median (%)"]) > 20
 assert abs(exact_cov[p0] - sign0["coverage (%)"]) < 0.5
 assert boot1["coverage upper (%)"] < 95 and sign1["coverage upper (%)"] < 95
