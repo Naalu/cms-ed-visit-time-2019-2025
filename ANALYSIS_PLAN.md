@@ -153,3 +153,111 @@ Everything above this heading is unchanged since the tag `plan-v1`. Changes and 
 
 1. An early draft applied the mean-leads rule to sensitivity row B. The plan applies it to the primary estimate only, so row B reports the median, with the mean beside it.
 2. An early draft omitted the median relative change. It is now reported as a descriptive figure.
+
+## Extensions after the course deadline (plan-v2)
+
+This section was written and tagged `plan-v2` before any of the analyses below was run. Everything above it, the graded analysis, is unchanged. These extensions are exploratory additions for the portfolio; none of them changes the primary estimate or its reading.
+
+**What was looked at before tagging.** Only the OP-18b and EDV collection windows and row counts of candidate CMS releases, to choose the releases for E1. No scores from those releases were read. The windows found:
+
+| Release | OP-18b window | EDV window | Rows per measure |
+|---|---|---|---|
+| 2021-07-21 | 2019-10-01 to 2020-09-30 | 2019 | 4,729 |
+| 2021-10-27 | 2020-07-01 to 2020-12-31 | 2019 | 4,718 |
+| 2022-07-06 | 2020-10-01 to 2021-09-30 | 2020 | 4,706 |
+| **2022-10-06** | **2021-01-01 to 2021-12-31** | 2020 | 4,708 |
+| 2023-01-06 | 2021-04-01 to 2022-03-31 | 2021 | 4,711 |
+| 2024-07-31 | 2022-10-01 to 2023-09-30 | 2022 | 4,657 |
+| **2024-10-30** | **2023-01-01 to 2023-12-31** | 2022 | 4,647 |
+
+### E1. Trajectory, 2018 to 2025
+
+**Question.** Did the 2019-to-2025 change arrive early or late, and is visit time still rising, flat, or falling since 2023? The graded analysis has two time points and cannot tell.
+
+**Data.** Two more releases, acquired and verified the same way as the others: 2022-10-06 (OP-18b for calendar 2021) and 2024-10-30 (calendar 2023). Each is the only release in the archive whose OP-18b window is that full calendar year; the releases around them report rolling twelve-month windows. Calendar 2020 is skipped: no release reports it as a full year (the 2021-10-27 release covers July to December 2020, after CMS's exemption of the first half). With the existing releases this gives calendar 2018, 2019, 2021, 2023 and 2025. The same value rules, footnote handling and CCN matching as the graded analysis apply. The EDV rows of the new releases are extracted and window-checked like the others but not used.
+
+**Population.** Hospitals in the primary matched set with a usable score in all five years (the "panel"). Hospitals that converted to Rural Emergency Hospitals are not in the matched set (they have no 2025 OP-18b), so they cannot enter the panel. Reported beside the panel so selection is visible: its size; its 2019 median, 2018 tier mix and critical access share next to the matched set's; its 2019-to-2025 median change next to the primary estimate; and a second, clearly labelled line giving each year's median among every hospital with a usable score in that year's release. A panel attrition table counts, for each year, matched hospitals with no usable score, by footnote code.
+
+**Estimates.** All from one set of 10,000 hospital-level resamples of the panel (stream "trajectory"), each resample keeping a hospital's five years together, so the intervals for levels, changes and steps describe the same draws. Intervals are 95% percentile intervals and pointwise. For each year: the median OP-18b, and the median of each hospital's change from 2019. For each consecutive pair of years: the median step, and the step divided by the number of years it spans (1, 2, 2 and 2). Medians of differences do not add up, so the steps will not sum to the 2019-to-2025 change, and the report says so. The figure uses a true time axis.
+
+**Pre-specified readings.**
+
+- *When the change arrived.* S = median(2021 − 2019) / median(2025 − 2019) in the panel, with its interval from the same resamples. If the interval lies above 2/3: "most of the change had arrived by 2021". Below 1/3: "most of the change came after 2021". Otherwise: "the data cannot place when the change arrived". If the denominator is zero or negative in any resample, S is reported as undefined and the third reading applies.
+- *Since 2023.* The 2023-to-2025 step's interval read against the plan's 5-minute negligible band: entirely within ±5, "roughly flat since 2023"; entirely above +5, "still rising"; entirely below −5, "falling"; otherwise "cannot tell". The band was set for the six-year change; using it for a two-year step is a choice stated here, not a new threshold.
+
+**Caveats stated with the results.** 2021 includes pandemic effects. A change between 2019 and 2021 cannot be dated within that two-year gap. Any change to OP-18b's definition between 2018 and 2025 listed in CMS's specification manuals is noted beside the figure.
+
+### E2. Inverse-probability-weighted sensitivity row
+
+**Question.** Does the +15-minute estimate hold beyond the hospitals that kept reporting?
+
+**Estimand.** The median of d in a population with the covariate distribution of every hospital with a usable 2019 score, assuming that whether d is observed is ignorable given those covariates. Hospitals that closed have no d to recover, and some "lost" hospitals only changed CCN; the weights cannot address either.
+
+**Method.**
+
+- Among hospitals with a usable 2019 score (matched or lost), fit a logistic regression for being matched on: the 2019 value (centered) and its square; 2018 tier indicators ("low" as reference, "not available" and a missing tier as one level, as in M2); critical access status; and census region (the four Census Bureau regions, from state; Puerto Rico and other territories as a fifth level). Fitted by Newton's method in numpy, tested against a hand-checked example.
+- Weight each matched hospital by 1 / fitted probability, truncated at the 1st and 99th percentiles of the matched hospitals' weights.
+- Weighted median: the smallest d whose cumulative normalized weight reaches 0.5; if the cumulative weight equals 0.5 exactly at a value, the average of that value and the next distinct one.
+- Interval: 2,000 resamples (stream "ipw") of all 2019 reporters, matched and lost; each resample refits the model, recomputes the truncation points and the weighted median. 95% percentile interval. 2,000 instead of 10,000 because each resample refits the model; the Monte Carlo error is reported so the effect of that choice is visible.
+
+**Diagnostics reported.** Weight minimum, quartiles and maximum; the largest weight's share of the total; Kish effective sample size (ESS); the model's c-statistic; and the standardized mean difference (SMD) of every covariate between the matched set and all 2019 reporters, before and after weighting.
+
+**Decision rule.** If any weighted |SMD| exceeds 0.1, or ESS is below half the matched set, the row is reported as "not balanced" and not interpreted. Otherwise the weighted median and its interval are read with the same threshold rule as the primary estimate. If the weighted median differs from the primary median by 5 minutes or more, that is reported as a sensitivity finding. In every case the primary estimate stands.
+
+### E3. Coverage of the interval methods (simulation)
+
+**Question.** On data shaped like these, how often do the percentile bootstrap and the sign-test interval for the median cover the true median, and how do they miss?
+
+**Design.**
+
+- Two populations, each treated as known:
+  - P0: the 3,787 observed change scores. These lie on an integer lattice with many ties at the median, which can inflate coverage.
+  - P1: each score plus U(−0.5, 0.5) noise, drawn once (stream "coverage population"), which removes the ties.
+- From each population, 1,000 samples of 3,787 with replacement (stream "coverage"). In each sample, compute both intervals at 95%: the percentile bootstrap with B = 2,000 inner resamples, and the sign-test interval as in the graded analysis. An interval covers when lower ≤ population median ≤ upper.
+
+**Reported for each method and population.**
+
+- Coverage, with an exact binomial 95% interval.
+- Misses below and above, separately.
+- Mean width.
+- The share of intervals with an endpoint exactly at the population median.
+
+The two methods are compared on the same samples: the counts of samples covered by one method and not the other.
+
+**Limits stated with the results.**
+
+- With 1,000 samples, the Monte Carlo SE of a coverage near 95% is about 0.7 points, so only large differences can be seen.
+- B = 2,000 makes each sample's percentile endpoints noisier than the report's 10,000.
+- This independent-draws design cannot evaluate the state-clustered interval.
+
+**How it runs.** As a separate command (`python -m src.coverage`), like the animations: its output table is committed, and the extensions page reads it. The render never recomputes it, and CI does not run it. The run time is recorded with the output.
+
+### E4. Command to list newer CMS releases
+
+`python -m src.acquire --list-new` lists the archive releases newer than the newest release the project uses, with their dates. It reads only the archive listing and does not download or change any data. It is tested against a mocked listing. A new release never triggers re-analysis: analyzing one requires a new, tagged plan section first.
+
+### Keeping the graded analysis separate
+
+- Work happens on a branch and is merged to `main` only after the course grade is posted.
+- The new releases are configured in their own snapshot list with their own roles, so the graded pipeline never reads them. A test checks that the checksums of the four original extracts in the manifest are unchanged.
+- Results go on a separate page, `report/extensions.qmd`, rendered to `docs/report/extensions.html`. It opens with a banner: "Post-grade extensions, pre-specified at the plan-v2 tag; not part of the graded submission."
+- New figures go in `figures/extensions/`.
+- A CI step fails if `report/analysis.qmd`, `data/processed/analysis.csv` or any graded figure differs from the `resubmitted` tag.
+- The README links the new page under its own heading, below the graded headline.
+
+### Rules for every extension
+
+- Every extension is reported, whatever its result.
+- Every resampling quantity reports Monte Carlo error from 10 batches, as in the graded analysis.
+- The random streams are named here: "trajectory", "ipw", "coverage population" and "coverage".
+- If an extension cannot be run as specified (for example, a release fails its window check or the propensity model does not converge), the page says so and what was done instead, and the change is logged as a deviation.
+
+### Considered and not done
+
+- **Errors-in-variables slope with 2018 as the instrument.** M1 is a prediction benchmark, for which the attenuated slope is the right one. Adjacent years share transient shocks, which pulls the IV slope toward OLS, while a persistent hospital component pushes it the other way. The net bias has no known sign, so the slope would not be a corrected estimate.
+- **BCa interval for the median.** The five order statistics around the median of the 3,787 changes are all 15, so every leave-one-out median is 15. The jackknife acceleration is then 0/0 and the interval is undefined.
+- **A scheduled GitHub Action to watch for releases.** CMS posts about four releases a year, and only one carries a new calendar year; the listing alone cannot tell which. A monthly issue would be noise most months, and GitHub disables scheduled workflows on repositories with no activity for 60 days. E4's command does the same check on demand.
+
+### What will not change
+
+The primary estimate, its interval and its reading; the matched set; the thresholds; every graded section's method.
