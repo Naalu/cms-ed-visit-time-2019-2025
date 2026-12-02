@@ -21,6 +21,7 @@ from src.predict import (
     grouped_folds,
     model_specs,
     prediction_band,
+    prediction_band_by_quintile,
     random_folds,
     state_bootstrap_mae_differences,
     state_bootstrap_slope,
@@ -218,3 +219,18 @@ def test_m2_features_and_model_specs_fit_together() -> None:
     for name, make in model_specs(CONFIG).items():
         predictions = make().fit(features).predict(features)
         assert np.isfinite(predictions).all(), name
+
+
+def test_prediction_band_by_quintile_splits_on_the_baseline() -> None:
+    # Residual (observed - predicted) equals the quintile number, so each
+    # quintile's band collapses to that number.
+    baseline = pd.Series(np.arange(100.0))
+    target = np.repeat(np.arange(5.0), 20)
+    cv = CVResult(
+        predictions=pd.DataFrame({"m": np.zeros(100)}),
+        target=target,
+        folds=np.zeros(100, dtype=np.int64),
+    )
+    table = prediction_band_by_quintile(cv, "m", baseline, 0.8)
+    assert table["lower (min)"].tolist() == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert table["width (min)"].tolist() == [0.0] * 5

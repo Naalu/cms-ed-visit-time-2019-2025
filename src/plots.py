@@ -147,6 +147,9 @@ def _label_vline(
         color=theme.ink,
         fontsize=9,
         fontweight="bold",
+        # Keeps grid and reference lines from running through the label.
+        bbox={"facecolor": theme.surface, "edgecolor": "none", "pad": 1.0},
+        zorder=6,
     )
 
 
@@ -358,10 +361,16 @@ def plot_change_histogram(
             )
         axis.text(
             0,
-            1.13,
+            1.08,
             f"Grey band: ±{neg:g} min (negligible). Dashed lines: ±{op:g} min "
-            "(operational benchmark). Black line: no change.",
+            "(operational benchmark). Black line: no change."
+            + (
+                f"\nThe +{op:g} line lies under the median line."
+                if abs(median_change - op) < 0.5
+                else ""
+            ),
             transform=axis.transAxes,
+            va="bottom",
             fontsize=8.5,
             color=theme.ink_secondary,
         )
@@ -369,7 +378,7 @@ def plot_change_histogram(
         axis.set_ylabel("Hospitals")
         axis.set_title(
             f"Change in treated-and-released ED time, {len(values):,} hospitals",
-            pad=34,  # room for the subtitle and threshold labels above the plot
+            pad=46,  # room for the subtitle and threshold labels above the plot
         )
         if n_outside:
             axis.text(
@@ -631,10 +640,15 @@ def plot_bootstrap_distribution(primary: PrimaryResult, theme: Theme) -> Figure:
                 theme,
             )
             mc = result.monte_carlo
-            if on_lattice:
+            if on_lattice and mc.lower_matches == mc.upper_matches:
                 endpoint_note = (
-                    f"endpoints reproduced in {mc.lower_matches} and "
-                    f"{mc.upper_matches} of {mc.n_batches} batches"
+                    f"both endpoints match the full run in {mc.lower_matches} "
+                    f"of {mc.n_batches} batches"
+                )
+            elif on_lattice:
+                endpoint_note = (
+                    f"endpoints match the full run in {mc.lower_matches} (lower) "
+                    f"and {mc.upper_matches} (upper) of {mc.n_batches} batches"
                 )
             else:
                 lower_mcse, upper_mcse = mc.endpoint_mcse
@@ -702,6 +716,16 @@ def plot_permutation_and_bootstrap(contrast: ContrastResult, theme: Theme) -> Fi
             linewidth=1,
             linestyle=(0, (4, 3)),
         )
+        top.annotate(
+            f"{signed(-test.observed, 1)} (two-sided)",
+            xy=(-test.observed, 0.97),
+            xycoords=("data", "axes fraction"),
+            xytext=(4, 0),
+            textcoords="offset points",
+            va="top",
+            fontsize=8,
+            color=theme.ink_secondary,
+        )
         p_text = "p < 0.0001" if test.p_value < 1e-4 else f"p = {test.p_value:.4f}"
         # Between the null and the observed line, where there are no bars.
         top.text(
@@ -711,6 +735,7 @@ def plot_permutation_and_bootstrap(contrast: ContrastResult, theme: Theme) -> Fi
             f"{test.n_extreme:,} with |T*| {GEQ} {abs(test.observed):.1f};\n{p_text}",
             ha="left",
             va="top",
+            bbox={"facecolor": theme.surface, "edgecolor": "none", "pad": 1.0},
             fontsize=8,
             color=theme.ink_secondary,
         )

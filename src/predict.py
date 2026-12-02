@@ -373,3 +373,30 @@ def prediction_band(cv: CVResult, model: str, level: float) -> tuple[float, floa
     alpha = 1 - level
     lower, upper = np.quantile(residuals, [alpha / 2, 1 - alpha / 2])
     return float(lower), float(upper)
+
+
+def prediction_band_by_quintile(
+    cv: CVResult, model: str, baseline: pd.Series, level: float
+) -> pd.DataFrame:
+    """Return the empirical band of ``prediction_band`` within each 2019 quintile.
+
+    One band for all hospitals averages over very different hospitals; this
+    shows how its width changes with the starting value.
+    """
+    residuals = -cv.errors[model].to_numpy(dtype=np.float64)
+    quintile = pd.qcut(baseline.to_numpy(dtype=np.float64), 5, labels=False)
+    alpha = 1 - level
+    rows = []
+    for group in range(5):
+        lower, upper = np.quantile(
+            residuals[quintile == group], [alpha / 2, 1 - alpha / 2]
+        )
+        rows.append(
+            {
+                "2019 quintile": f"Q{group + 1}",
+                "lower (min)": float(lower),
+                "upper (min)": float(upper),
+                "width (min)": float(upper - lower),
+            }
+        )
+    return pd.DataFrame(rows)
