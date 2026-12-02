@@ -1114,14 +1114,21 @@ def plot_cv_folds(states: pd.Series, folds: NDArray[np.int64], theme: Theme) -> 
     table = pd.DataFrame({"state": states.astype(str).to_numpy(), "fold": folds})
     present = set(table["state"])
     fold_ids = sorted(table["fold"].unique())
+    n_columns = 3
+    n_rows = -(-len(fold_ids) // n_columns)  # ceiling division
     with theme.activate():
         figure, axes = plt.subplots(
-            1, len(fold_ids), figsize=(theme.width_in, 1.9), squeeze=False
+            n_rows,
+            n_columns,
+            figsize=(theme.width_in, 2.3 * n_rows),
+            squeeze=False,
         )
-        for axis, fold in zip(axes[0], fold_ids, strict=True):
+        for axis in axes.flat[len(fold_ids) :]:
+            axis.set_axis_off()  # unused panels in the last row
+        for axis, fold in zip(axes.flat, fold_ids, strict=False):
             held_out = table.loc[table["fold"].eq(fold), "state"]
             draw_state_tiles(
-                axis, set(held_out), theme, present=present, label_size=3.2
+                axis, set(held_out), theme, present=present, label_size=4.8
             )
             axis.set_title(
                 f"Fold {fold + 1}\n{held_out.size:,} test hospitals",
@@ -1179,6 +1186,8 @@ def plot_calibration(
         left.set_xlim(span)
         left.set_ylim(span)
         left.set_aspect("equal")
+        for axis in (left.xaxis, left.yaxis):  # same tick step on both axes
+            axis.set_major_locator(mpl.ticker.MultipleLocator(50))
         left.set_xlabel("Mean predicted 2025 (min)")
         left.set_ylabel("Mean observed 2025 (min)")
         left.set_title("Calibration by decile", fontsize=theme.font_size)
@@ -1220,7 +1229,7 @@ def plot_calibration(
         if n_hidden:
             right.annotate(
                 f"{n_hidden} beyond ±{limit:.0f} min not shown",
-                xy=(0.98, 0.03),
+                xy=(1.0, -0.3),  # below the x-axis label, off the points
                 xycoords="axes fraction",
                 ha="right",
                 fontsize=7.5,

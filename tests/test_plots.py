@@ -286,9 +286,10 @@ def test_cv_folds_darken_exactly_each_folds_states(tmp_path: Path) -> None:
     folds = np.array([0, 0, 0, 1, 1, 1], dtype=np.int64)
     figure = plot_cv_folds(states, folds, THEME)
     dark = THEME.tier_ramp[3]
-    for axis, expected in zip(
-        figure.axes, [{"AZ", "NM"}, {"UT", "TX", "CA"}], strict=True
-    ):
+    # Panels fill a three-column grid; unused panels are blank.
+    used = [axis for axis in figure.axes if axis.patches]
+    assert len(used) == 2
+    for axis, expected in zip(used, [{"AZ", "NM"}, {"UT", "TX", "CA"}], strict=True):
         filled = {
             text.get_text()
             for patch, text in zip(axis.patches, axis.texts, strict=True)

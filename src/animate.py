@@ -1,4 +1,4 @@
-"""Animated GIFs that show how the bootstrap and the permutation test work.
+"""Animated GIFs showing how the bootstrap, permutation test and cross-validation work.
 
 The GIFs are teaching aids, built once and committed (entry point:
 ``uv run python -m src.animate``); the report embeds them but never builds
@@ -457,7 +457,12 @@ def cv_frames(
                 right.text(
                     0.03,
                     0.97,
-                    f"{n_predicted:,} hospitals predicted\nMAE so far {mae:.1f} min",
+                    f"{n_predicted:,} hospitals predicted\n"
+                    + (
+                        f"MAE, all folds: {mae:.1f} min"
+                        if current is None
+                        else f"MAE so far: {mae:.1f} min"
+                    ),
                     transform=right.transAxes,
                     va="top",
                     fontsize=8,
@@ -484,7 +489,10 @@ def cv_frames(
             right.set_xlabel(f"Predicted 2025, {model_label} (min)")
             right.set_ylabel("Observed 2025 (min)")
             right.set_title(
-                "Trained without the held-out states", fontsize=theme.font_size - 0.5
+                "Observed vs predicted, all folds"
+                if current is None and step > 0
+                else "Trained without the held-out states",
+                fontsize=theme.font_size - 0.5,
             )
             figure.tight_layout()
         frames.append(_frame_to_image(figure))
