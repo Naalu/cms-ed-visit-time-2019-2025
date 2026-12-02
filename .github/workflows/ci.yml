@@ -36,6 +36,18 @@ jobs:
       - name: Test (pytest)
         run: uv run pytest
 
+      # Post-grade work (plan-v2) must leave the graded analysis exactly as
+      # resubmitted: its report source, analysis table, figures, animations
+      # and raw data. ":(glob)" keeps "*" from matching subfolders such as
+      # figures/extensions/.
+      - name: The graded analysis is unchanged since the resubmission
+        run: |
+          git fetch --no-tags --depth=1 origin \
+            refs/tags/resubmitted:refs/tags/resubmitted
+          git diff --exit-code --stat resubmitted -- \
+            report/analysis.qmd data/processed/analysis.csv \
+            ':(glob)figures/*.png' figures/animations data/raw
+
   render:
     needs: check
     runs-on: ubuntu-latest
