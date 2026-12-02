@@ -1058,11 +1058,11 @@ save_figure(
 
 ## Reproducing this report
 
-From a clone of the [repository](https://github.com/Naalu/cms-ed-visit-time-2019-2025), with uv installed (the second line fetches a pinned Quarto from PyPI):
+From a clone of the [repository](https://github.com/Naalu/cms-ed-visit-time-2019-2025), with uv installed (the second line installs the Quarto version pinned in `uv.lock`):
 
 ```bash
 uv sync
-uv run --with quarto-cli==1.11.9 quarto render
+uv run --group render quarto render
 ```
 
 ```{python}

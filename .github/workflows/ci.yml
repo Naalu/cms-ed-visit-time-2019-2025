@@ -48,11 +48,11 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install Python and locked dependencies
-        run: uv sync --locked
+      - name: Install Python and locked dependencies, including the render group
+        run: uv sync --locked --group render
 
-      - name: Render the report (Quarto from PyPI, pinned)
-        run: uv run --with quarto-cli==1.11.9 quarto render
+      - name: Render the report (Quarto pinned in uv.lock)
+        run: uv run --locked --group render quarto render
 
       - name: Figures and analysis table are reproduced exactly
         run: git diff --exit-code -- figures data/processed

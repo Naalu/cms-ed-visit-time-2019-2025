@@ -24,6 +24,9 @@ dev = [
     "pandas-stubs>=2.2",
     "types-requests>=2.31",
 ]
+render = [
+    "quarto-cli==1.11.9",
+]
 
 [tool.uv]
 # Analysis project, not an installable package. The report imports

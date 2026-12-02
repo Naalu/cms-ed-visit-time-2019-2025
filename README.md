@@ -22,10 +22,10 @@ From the repository root, with [uv](https://docs.astral.sh/uv/) installed:
 
 ```bash
 uv sync
-uv run --with quarto-cli==1.11.9 quarto render
+uv run --group render quarto render
 ```
 
-The second line fetches a pinned Quarto from PyPI, so no separate Quarto install is needed (with Quarto already installed, `uv run quarto render` does the same). The render reads only committed files, takes about 30 seconds, and writes `docs/report/analysis.html`, `figures/*.png` and `data/processed/analysis.csv`. Every random step uses seed 20261210 through named streams, so re-rendering reproduces every number, figure and table byte for byte; CI checks the figures and the table on every push. Without uv: `pip install -r requirements.txt`, then `quarto render`.
+The second line installs Quarto 1.11.9 from PyPI into the project environment (the `render` dependency group, pinned in `uv.lock` with the Jupyter packages it uses), so no separate Quarto install is needed. The render reads only committed files, takes about 30 seconds, and writes `docs/report/analysis.html`, `figures/*.png` and `data/processed/analysis.csv`. Every random step uses seed 20261210 through named streams, so re-rendering reproduces every number, figure and table byte for byte; CI checks the figures and the table on every push. Without uv: `pip install -r requirements.txt`, then `quarto render`.
 
 To run the pipeline and the primary analysis without Quarto (about two seconds; prints the headline and writes `data/processed/analysis.csv`):
 
@@ -78,11 +78,11 @@ flowchart TB
 The estimand is the median of each hospital's own change, d = 2025 − 2019. Its interval comes from a paired bootstrap (10,000 resamples of hospitals, percentile interval, Monte Carlo error from 10 batches), cross-checked with a distribution-free sign-test interval. One pre-specified contrast, very-high- vs low-volume EDs, gets a within-tier bootstrap interval and a permutation test. Sensitivity rows drop critical access hospitals, shortened collection periods and small chart samples, and rerun the pipeline on 2018 to 2019. A secondary, ungraded section predicts 2025 from history with state-grouped cross-validation. Section 5.5 of the report explains each choice against the alternatives.
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="figures/animations/a1_bootstrap.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Naalu/cms-ed-visit-time-2019-2025/main/figures/animations/a1_bootstrap.png">
   <img src="figures/animations/a1_bootstrap.gif" alt="Animation of the bootstrap: a grid of hospitals shaded by how often each is drawn in one resample, beside a histogram of resample medians building up around 15 minutes." width="720">
 </picture>
 
-*The bootstrap in motion: each frame draws 3,787 hospitals with replacement (about 37% are not picked at all) and adds the resample's median to the histogram. The report also animates the permutation test and the cross-validation.*
+*The bootstrap in motion: each resample draws 3,787 hospitals with replacement (about 37% are not picked at all), and each frame adds one or more resample medians to the histogram. The report also animates the permutation test and the cross-validation.*
 
 ## Repository layout
 
