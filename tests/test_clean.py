@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 from src.clean import (
+    ANALYSIS_COLUMNS,
     DataRuleError,
     add_change_scores,
     build_database,
@@ -27,6 +28,7 @@ from src.clean import (
     stage_measures,
     standardize_ccn,
     standardize_column_names,
+    write_analysis_table,
 )
 from src.config import AnalysisConfig, SnapshotRole
 
@@ -258,3 +260,30 @@ def test_change_scores_and_flags(staged: pd.DataFrame, info: pd.DataFrame) -> No
 
     matched = matched_pairs(table.reset_index())
     assert sorted(matched["ccn"]) == ["000001", "000003"]
+
+
+def test_analysis_table_round_trips_with_ccns_as_text(
+    staged: pd.DataFrame, info: pd.DataFrame, tmp_path: Path
+) -> None:
+    connection = build_database(staged, info, SQL_DIR)
+    wide = run_query(connection, SQL_DIR / "02_pivot_join.sql")
+    connection.close()
+    matched = matched_pairs(add_change_scores(wide, CONFIG))
+    path = write_analysis_table(matched, tmp_path / "out" / "analysis.csv")
+
+    assert b"\r\n" not in path.read_bytes()
+    back = pd.read_csv(path, dtype={"ccn": str})
+    assert back.columns.tolist() == list(ANALYSIS_COLUMNS)
+    assert back["ccn"].tolist() == ["000001", "000003"]
+    assert back["change_min"].tolist() == [30.0, -10.0]
+    assert "200.0" not in path.read_text()  # sample sizes written as integers
+
+
+def test_analysis_table_rejects_unmatched_rows(
+    staged: pd.DataFrame, info: pd.DataFrame, tmp_path: Path
+) -> None:
+    connection = build_database(staged, info, SQL_DIR)
+    wide = run_query(connection, SQL_DIR / "02_pivot_join.sql")
+    connection.close()
+    with pytest.raises(DataRuleError, match="matched pairs only"):
+        write_analysis_table(add_change_scores(wide, CONFIG), tmp_path / "a.csv")

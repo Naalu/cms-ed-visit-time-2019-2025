@@ -348,6 +348,53 @@ def matched_pairs(hospitals: pd.DataFrame) -> pd.DataFrame:
     return hospitals.loc[both].reset_index(drop=True)
 
 
+ANALYSIS_COLUMNS = (
+    "ccn",
+    "state",
+    "hospital_type",
+    "hospital_ownership",
+    "tier_2018",
+    "op18b_2018_min",
+    "op18b_2019_min",
+    "op18b_2025_min",
+    "change_min",
+    "relative_change",
+    "footnotes_2019",
+    "footnotes_2025",
+    "sample_2019",
+    "sample_2025",
+    "is_critical_access",
+    "has_short_period_footnote",
+    "sample_at_least_100",
+    "in_tier_contrast",
+    "type_from_2025",
+)
+"""Columns written to ``data/processed/analysis.csv``, in order."""
+
+
+def write_analysis_table(matched: pd.DataFrame, path: Path) -> Path:
+    """Write the matched-pair analysis table as CSV and return the path.
+
+    The file is a convenience copy for readers who want the analysis data
+    without running the pipeline; nothing in the analysis reads it back.
+    Rows are sorted by CCN and lines end in LF, so the file is identical
+    on every platform and only changes when the data do.
+
+    Raises
+    ------
+    DataRuleError
+        If ``matched`` contains a row without a change score.
+    """
+    if matched["change_min"].isna().any():
+        raise DataRuleError("analysis table must contain matched pairs only")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table = matched.loc[:, list(ANALYSIS_COLUMNS)].sort_values("ccn")
+    # Chart counts are whole numbers; SQLite hands them back as floats.
+    table = table.astype({"sample_2019": "Int64", "sample_2025": "Int64"})
+    table.to_csv(path, index=False, lineterminator="\n")
+    return path
+
+
 def load_raw_extracts(
     config: AnalysisConfig, source: DataSourceConfig
 ) -> tuple[dict[SnapshotRole, pd.DataFrame], dict[SnapshotRole, pd.DataFrame]]:
