@@ -261,3 +261,11 @@ The two methods are compared on the same samples: the counts of samples covered 
 ### What will not change
 
 The primary estimate, its interval and its reading; the matched set; the thresholds; every graded section's method.
+
+### Deviations from plan-v2
+
+1. **E2, sparse covariate levels merged (decided before any weighted estimate).** In the propensity model, a level with fewer than 20 lost hospitals joins an adjacent level. With k lost hospitals in a level, a resample contains none of them with probability about exp(−k); the level's coefficient then diverges and the fit fails. Over 2,000 resamples, a level with k = 7 fails at least once with probability about 0.84. Two levels were affected, judged from counts of hospitals by level and matched status only:
+   - the territories (6 reporters, all in Puerto Rico; 3 matched, 3 lost) join the South, the nearest region;
+   - the "very high" 2018 tier (687 reporters, 7 lost) joins "high" (611 reporters, 16 lost).
+
+   After merging, the smallest count of lost hospitals in any level is 23.
