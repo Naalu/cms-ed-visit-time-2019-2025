@@ -1,0 +1,16 @@
+{
+  "samples per population": 1000,
+  "inner bootstrap resamples": 2000,
+  "hospitals per sample": 3787,
+  "level": 0.95,
+  "seed": 20261210,
+  "streams": [
+    "coverage population",
+    "coverage"
+  ],
+  "population medians": {
+    "P0: observed scores": 15.0,
+    "P1: scores + U(-0.5, 0.5)": 14.87788257217968
+  },
+  "run time (s)": 780
+}

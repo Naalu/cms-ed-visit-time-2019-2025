@@ -1,0 +1,5 @@
+population,method,samples,coverage (%),coverage lower (%),coverage upper (%),misses below,misses above,mean width (min),endpoint at the median (%)
+P0: observed scores,percentile bootstrap,1000,99.3,98.56308050210689,99.71811412403792,7,0,2.264,24.5
+P0: observed scores,sign test,1000,99.3,98.56308050210689,99.71811412403792,7,0,2.29,23.9
+"P1: scores + U(-0.5, 0.5)",percentile bootstrap,1000,93.4,91.67939495385384,94.85914339810807,33,33,2.2412236685696927,0.5
+"P1: scores + U(-0.5, 0.5)",sign test,1000,93.5,91.78989300785727,94.9479690310381,32,33,2.271644635205045,0.2
