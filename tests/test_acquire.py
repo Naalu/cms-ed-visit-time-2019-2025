@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import csv
 import zipfile
+from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -17,13 +19,18 @@ import pytest
 from src.acquire import (
     AcquisitionError,
     ArchiveEntry,
+    CmsArchiveClient,
+    build_manifest,
+    compare_with_manifest,
     extract_snapshot,
     find_member,
+    read_manifest,
     read_member_rows,
     sha256_of,
     verify_window,
+    write_manifest,
 )
-from src.config import MeasureWindow, SnapshotRole, SnapshotSpec
+from src.config import DataSourceConfig, MeasureWindow, SnapshotRole, SnapshotSpec
 
 HEADER = [
     "Facility ID",
@@ -44,6 +51,8 @@ ROWS = [
     ["0A0002", "Hospital B", "OP_18b", "Not Available", "", "1, 3", *_W2025],
     ["0A0002", "Hospital B", "EDV", "low", "", "", *_W2024],
 ]
+
+MAX_BYTES = 10_000_000
 
 SPEC = SnapshotSpec(
     role=SnapshotRole.OUTCOME_2025,
@@ -143,7 +152,7 @@ def test_read_member_rows_falls_back_to_cp1252(tmp_path: Path) -> None:
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr("x.csv", _csv_bytes(["Name"], [[CP1252_TEXT]], "cp1252"))
     with zipfile.ZipFile(path) as zf:
-        _header, rows, encoding = read_member_rows(zf, "x.csv")
+        _header, rows, encoding = read_member_rows(zf, "x.csv", MAX_BYTES)
     assert encoding == "cp1252"
     assert rows == [[CP1252_TEXT]]
 
@@ -152,7 +161,9 @@ def test_extract_keeps_only_target_measures_with_values_unchanged(
     fake_archive: Path, tmp_path: Path
 ) -> None:
     raw_dir = tmp_path / "raw"
-    records = extract_snapshot(fake_archive, _entry(fake_archive), SPEC, raw_dir)
+    records = extract_snapshot(
+        fake_archive, _entry(fake_archive), SPEC, raw_dir, MAX_BYTES
+    )
 
     measures_file = raw_dir / SPEC.measures_extract_name
     with measures_file.open(encoding="utf-8", newline="") as fh:
@@ -188,4 +199,223 @@ def test_extract_stops_on_unexpected_window(fake_archive: Path, tmp_path: Path) 
         edv_window=SPEC.edv_window,
     )
     with pytest.raises(AcquisitionError):
-        extract_snapshot(fake_archive, _entry(fake_archive), wrong_spec, tmp_path)
+        extract_snapshot(
+            fake_archive, _entry(fake_archive), wrong_spec, tmp_path, MAX_BYTES
+        )
+
+
+# ---------------------------------------------------------------------------
+# Parsing edge cases
+# ---------------------------------------------------------------------------
+
+
+def _zip_with(tmp_path: Path, member: str, payload: bytes) -> zipfile.ZipFile:
+    path = tmp_path / "edge.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(member, payload)
+    return zipfile.ZipFile(path)
+
+
+def test_read_member_rows_strips_utf8_bom_and_keeps_embedded_newlines(
+    tmp_path: Path,
+) -> None:
+    payload = '﻿ID,Name\r\n1,"two\r\nlines"\r\n'.encode()
+    with _zip_with(tmp_path, "x.csv", payload) as zf:
+        header, rows, encoding = read_member_rows(zf, "x.csv", MAX_BYTES)
+    assert encoding == "utf-8-sig"
+    assert header == ["ID", "Name"]  # BOM removed from the first field
+    assert rows == [["1", "two\r\nlines"]]
+
+
+def test_read_member_rows_rejects_empty_and_ragged_files(tmp_path: Path) -> None:
+    with (
+        _zip_with(tmp_path, "empty.csv", b"") as zf,
+        pytest.raises(AcquisitionError, match="empty"),
+    ):
+        read_member_rows(zf, "empty.csv", MAX_BYTES)
+    with (
+        _zip_with(tmp_path, "ragged.csv", b"a,b\n1,2\n3\n") as zf,
+        pytest.raises(AcquisitionError, match="line 3"),
+    ):
+        read_member_rows(zf, "ragged.csv", MAX_BYTES)
+
+
+def test_read_member_rows_enforces_size_limit(tmp_path: Path) -> None:
+    with (
+        _zip_with(tmp_path, "big.csv", b"a\n" + b"1\n" * 100) as zf,
+        pytest.raises(AcquisitionError, match="exceeds limit"),
+    ):
+        read_member_rows(zf, "big.csv", max_bytes=50)
+
+
+def test_verify_window_rejects_mixed_windows_and_bad_dates() -> None:
+    mixed = [*ROWS, ["0B0003", "C", "OP_18b", "1", "", "", "01/01/2024", "12/31/2024"]]
+    with pytest.raises(AcquisitionError, match="windows"):
+        verify_window(mixed, HEADER, "OP_18b", SPEC.op18b_window)
+    blank = [["0B0003", "C", "OP_18b", "1", "", "", "", "12/31/2025"]]
+    with pytest.raises(AcquisitionError, match="unparseable date"):
+        verify_window(blank, HEADER, "OP_18b", SPEC.op18b_window)
+
+
+def test_hospital_info_extract_is_complete_with_no_exclusions(
+    fake_archive: Path, tmp_path: Path
+) -> None:
+    records = extract_snapshot(
+        fake_archive, _entry(fake_archive), SPEC, tmp_path, MAX_BYTES
+    )
+    info = next(r for r in records if r.extract_file == SPEC.hospital_info_extract_name)
+    assert info.n_rows == 1
+    assert info.excluded_members == []
+    assert info.verified_windows == {}
+
+
+# ---------------------------------------------------------------------------
+# HTTP client (fake session: no network)
+# ---------------------------------------------------------------------------
+
+
+class FakeResponse:
+    def __init__(self, *, payload: object = None, content: bytes = b"") -> None:
+        self._payload = payload
+        self._content = content
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> object:
+        return self._payload
+
+    def iter_content(self, chunk_size: int) -> Iterator[bytes]:
+        for i in range(0, len(self._content), chunk_size):
+            yield self._content[i : i + chunk_size]
+
+    def __enter__(self) -> FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+class FakeSession:
+    """Serves a fixed listing and archive bytes; counts archive downloads."""
+
+    def __init__(self, archive_bytes: bytes, listed_size: int | None = None) -> None:
+        self.archive_bytes = archive_bytes
+        self.listed_size = len(archive_bytes) if listed_size is None else listed_size
+        self.downloads = 0
+
+    def get(self, url: str, timeout: float, stream: bool = False) -> FakeResponse:
+        if url.endswith("/relative"):
+            return FakeResponse(
+                payload={
+                    "data": [
+                        {"type": "theme", "date": "2026-11-12",
+                         "url": "/files/hospitals_2026-11-12.zip",
+                         "size": str(self.listed_size)},
+                        {"type": "annual_theme", "date": "2026-11-12",
+                         "url": "/files/hospitals_annual_2026.zip", "size": "1"},
+                    ]
+                }
+            )  # fmt: skip
+        if url.endswith(".zip"):
+            self.downloads += 1
+            return FakeResponse(content=self.archive_bytes)
+        return FakeResponse(payload={"title": "T", "modified": "m", "released": "r"})
+
+    def close(self) -> None:
+        return None
+
+
+def _client(
+    tmp_path: Path, session: FakeSession, known: dict[str, str] | None = None
+) -> CmsArchiveClient:
+    return CmsArchiveClient(
+        DataSourceConfig(),
+        tmp_path / "cache",
+        known_archive_sha256=known,
+        session=session,  # type: ignore[arg-type]  # duck-typed test double
+    )
+
+
+def test_list_archives_keeps_per_release_entries_only(
+    fake_archive: Path, tmp_path: Path
+) -> None:
+    session = FakeSession(fake_archive.read_bytes())
+    listing = _client(tmp_path, session).list_archives()
+    assert list(listing) == ["hospitals_2026-11-12.zip"]
+    entry = listing["hospitals_2026-11-12.zip"]
+    assert entry.url == "https://data.cms.gov/files/hospitals_2026-11-12.zip"
+    assert entry.release_date == date(2026, 11, 12)
+
+
+def test_archive_entry_missing_from_listing_raises(
+    fake_archive: Path, tmp_path: Path
+) -> None:
+    client = _client(tmp_path, FakeSession(fake_archive.read_bytes()))
+    spec_2019 = DataSourceConfig().snapshot(SnapshotRole.OUTCOME_2019)
+    with pytest.raises(AcquisitionError, match="not in the CMS listing"):
+        client.archive_entry(spec_2019)
+
+
+def test_download_then_reuse_valid_cache(fake_archive: Path, tmp_path: Path) -> None:
+    session = FakeSession(fake_archive.read_bytes())
+    client = _client(tmp_path, session)
+    path, _ = client.download(SPEC)
+    assert path.read_bytes() == fake_archive.read_bytes()
+    client.download(SPEC)
+    assert session.downloads == 1  # second call used the cache
+
+
+def test_cache_with_wrong_checksum_is_downloaded_again(
+    fake_archive: Path, tmp_path: Path
+) -> None:
+    session = FakeSession(fake_archive.read_bytes())
+    _client(tmp_path, session).download(SPEC)
+    stale = _client(tmp_path, session, known={SPEC.archive_name: "0" * 64})
+    stale.download(SPEC)
+    assert session.downloads == 2
+
+
+def test_size_mismatch_raises_and_leaves_no_partial_file(
+    fake_archive: Path, tmp_path: Path
+) -> None:
+    session = FakeSession(fake_archive.read_bytes(), listed_size=123)
+    with pytest.raises(AcquisitionError, match="downloaded"):
+        _client(tmp_path, session).download(SPEC)
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_live_dataset_metadata_is_recorded(fake_archive: Path, tmp_path: Path) -> None:
+    meta = _client(tmp_path, FakeSession(b"")).live_dataset_metadata()
+    assert meta == {
+        "dataset_id": "yv7e-xc69", "title": "T", "modified": "m", "released": "r",
+    }  # fmt: skip
+
+
+# ---------------------------------------------------------------------------
+# Manifest
+# ---------------------------------------------------------------------------
+
+
+def test_manifest_round_trip_and_comparison(fake_archive: Path, tmp_path: Path) -> None:
+    records = extract_snapshot(
+        fake_archive, _entry(fake_archive), SPEC, tmp_path, MAX_BYTES
+    )
+    path = tmp_path / "manifest.json"
+    write_manifest(path, build_manifest(records, {"dataset_id": "x"}))
+    assert b"\r\n" not in path.read_bytes()
+    manifest = read_manifest(path)
+    assert manifest is not None
+    assert [e["extract_file"] for e in manifest["extracts"]] == [
+        r.extract_file for r in records
+    ]
+    assert compare_with_manifest(records, manifest) == []
+
+    changed = [replace(records[0], extract_sha256="f" * 64), *records[1:]]
+    assert compare_with_manifest(changed, manifest) == [
+        f"{records[0].extract_file}: extract_sha256 changed"
+    ]
+    assert compare_with_manifest(records[:1], manifest) == [
+        f"missing from new run: {records[1].extract_file}"
+    ]
+    assert compare_with_manifest(records, None) == ["no committed manifest"]

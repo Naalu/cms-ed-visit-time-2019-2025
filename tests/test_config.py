@@ -33,6 +33,9 @@ def test_default_config_is_valid_and_matches_plan() -> None:
         {"n_bootstrap": 10_001},
         {"negligible_threshold_min": 20.0},
         {"tier_contrast": ("very high", "tiny")},
+        {"tier_contrast": ("low", "low")},
+        {"n_mc_batches": 0},
+        {"matched_count_tolerance": 1.5},
     ],
 )
 def test_invalid_settings_raise(overrides: dict[str, object]) -> None:
@@ -56,3 +59,15 @@ def test_every_role_has_exactly_one_snapshot() -> None:
 def test_snapshot_file_names_follow_cms_pattern() -> None:
     spec = DataSourceConfig().snapshot(SnapshotRole.OUTCOME_2019)
     assert spec.archive_name == "hospitals_2021-01-27.zip"
+
+
+def test_data_source_rejects_two_snapshots_for_one_role() -> None:
+    source = DataSourceConfig()
+    with pytest.raises(ValueError):
+        DataSourceConfig(snapshots=(*source.snapshots, source.snapshots[0]))
+
+
+def test_measure_windows_cover_both_extracted_measures() -> None:
+    spec = DataSourceConfig().snapshot(SnapshotRole.TIER_2018)
+    assert set(spec.measure_windows) == {"OP_18b", "EDV"}
+    assert spec.measure_windows["EDV"] == spec.edv_window

@@ -78,6 +78,14 @@ class SnapshotSpec:
     keep_hospital_info: bool = False
 
     @property
+    def measure_windows(self) -> dict[str, MeasureWindow]:
+        """Expected collection window per CMS measure ID extracted from this release.
+
+        This is the single list of measures the pipeline extracts and checks.
+        """
+        return {"OP_18b": self.op18b_window, "EDV": self.edv_window}
+
+    @property
     def archive_name(self) -> str:
         """File name of the archive zip on the CMS server."""
         return f"hospitals_{self.release_date.isoformat()}.zip"
@@ -149,7 +157,15 @@ class DataSourceConfig:
         "/provider-data/api/1/metastore/schemas/dataset/items/{dataset_id}"
     )
     request_timeout_s: float = 120.0
+    max_member_bytes: int = 200_000_000
+    """Refuse to read a zip member larger than this (guards against zip bombs)."""
+
     snapshots: tuple[SnapshotSpec, ...] = DEFAULT_SNAPSHOTS
+
+    def __post_init__(self) -> None:
+        roles = [spec.role for spec in self.snapshots]
+        if len(roles) != len(set(roles)):
+            raise ValueError(f"each role needs exactly one snapshot, got {roles}")
 
     def snapshot(self, role: SnapshotRole) -> SnapshotSpec:
         """Return the snapshot used for ``role``.
@@ -220,12 +236,18 @@ class AnalysisConfig:
             raise ValueError(f"ci_level must be in (0, 1), got {self.ci_level}")
         if not 0.0 < self.prediction_interval_level < 1.0:
             raise ValueError("prediction_interval_level must be in (0, 1)")
+        if self.n_mc_batches < 2:
+            raise ValueError("n_mc_batches must be at least 2")
         if self.n_bootstrap % self.n_mc_batches != 0:
             raise ValueError("n_bootstrap must be divisible by n_mc_batches")
         if not 0 < self.negligible_threshold_min < self.operational_threshold_min:
             raise ValueError("thresholds must satisfy 0 < negligible < operational")
         if not set(self.tier_contrast) <= set(self.tier_levels):
             raise ValueError("tier_contrast must name levels in tier_levels")
+        if self.tier_contrast[0] == self.tier_contrast[1]:
+            raise ValueError("tier_contrast must name two different levels")
+        if not 0.0 <= self.matched_count_tolerance < 1.0:
+            raise ValueError("matched_count_tolerance must be in [0, 1)")
 
     @property
     def manifest_path(self) -> Path:
