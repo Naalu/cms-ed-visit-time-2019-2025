@@ -222,6 +222,11 @@ def test_permutation_figure_and_sensitivity_forest_render(tmp_path: Path) -> Non
     labels = [t.get_text() for t in forest.axes[0].get_yticklabels()]
     assert len(labels) == 1 + len(rows)
     _saves(forest, tmp_path)
+    with_clusters = plot_sensitivity(
+        primary, rows, contrast, without, SMALL, THEME, clustered=primary.median
+    )
+    labels = [t.get_text() for t in with_clusters.axes[0].get_yticklabels()]
+    assert labels[1] == "Primary, states resampled" and len(labels) == 2 + len(rows)
 
 
 def test_mae_differences_draws_each_comparison(tmp_path: Path) -> None:

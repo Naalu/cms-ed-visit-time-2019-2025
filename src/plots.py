@@ -34,6 +34,7 @@ from numpy.typing import NDArray
 from src.config import AnalysisConfig
 from src.describe import MINUS
 from src.inference import ContrastResult, PrimaryResult, SensitivityRow, SubgroupResult
+from src.resample import BootstrapResult
 
 TIMES = "\u00d7"  # multiplication sign for model equations
 GEQ = "\u2265"
@@ -174,12 +175,13 @@ def plot_attrition_funnel(steps: Sequence[tuple[str, int]], theme: Theme) -> Fig
         figure, axis = plt.subplots(figsize=(theme.width_in, 0.55 * len(steps) + 0.9))
         y = np.arange(len(steps))[::-1]
         axis.barh(y, counts, height=0.62, color=theme.blue, zorder=2)
-        for yi, count in zip(y, counts, strict=True):
-            share = count / counts[0]
+        for step, (yi, count) in enumerate(zip(y, counts, strict=True)):
+            # The first bar is the base, so only later bars carry a share.
+            share = "" if step == 0 else f"  ({count / counts[0]:.1%})"
             axis.text(
                 count + counts[0] * 0.01,
                 yi,
-                f"{count:,.0f}  ({share:.1%})",
+                f"{count:,.0f}{share}",
                 va="center",
                 color=theme.ink,
                 fontsize=9,
@@ -431,9 +433,9 @@ def plot_paired_scatter(
             axis.scatter(
                 x[inside],
                 y[inside],
-                s=5,
+                s=4,
                 color=theme.blue,
-                alpha=0.5,
+                alpha=0.3,  # dense in the low tier; lighter points show the overlap
                 linewidths=0,
                 zorder=2,
             )
@@ -449,6 +451,8 @@ def plot_paired_scatter(
             axis.set_xlim(lower, upper)
             axis.set_ylim(lower, upper)
             axis.set_aspect("equal")
+            axis.xaxis.set_major_locator(mpl.ticker.MultipleLocator(100))
+            axis.yaxis.set_major_locator(mpl.ticker.MultipleLocator(100))
         axes[0].set_ylabel("2025 (minutes)")
         figure.supxlabel(
             "2019 OP-18b (minutes)", fontsize=theme.font_size, color=theme.ink_secondary
@@ -794,24 +798,32 @@ def plot_sensitivity(
     contrast_without_cah: ContrastResult,
     config: AnalysisConfig,
     theme: Theme,
+    *,
+    clustered: BootstrapResult | None = None,
 ) -> Figure:
     """Draw result R6: sensitivity rows beside the primary estimates.
 
-    Top: median change for the primary analysis and rows B to D, against
-    the threshold bands (rows B cover one year, the others six). Bottom:
-    the tier contrast T and row A.
+    Top: median change for the primary analysis, the state-clustered
+    interval (if given) and rows B to D, against the threshold bands (rows
+    B cover one year, the others six). Bottom: the tier contrast T and
+    row A.
     """
-    # Short row labels; the caption carries each row's description.
-    top_labels = [f"Primary, n={primary.n:,}"]
-    top_results = [primary]
+    # Short row labels; the note under the figure explains each row.
+    lead = primary.lead
+    lead_note = "" if primary.median_leads else " (mean)"
+    top = [(f"Primary, n={primary.n:,}{lead_note}", lead.estimate, lead.interval)]
+    if clustered is not None:
+        top.append(
+            ("Primary, states resampled", clustered.estimate, clustered.interval)
+        )
     for row in rows:
         span = ", 1-year change" if row.years == 1 else ""
-        top_labels.append(f"{row.row}, n={row.result.n:,}{span}")
-        top_results.append(row.result)
-    top_labels = [
-        label if result.median_leads else f"{label} (mean)"
-        for label, result in zip(top_labels, top_results, strict=True)
-    ]
+        result = row.result.lead
+        top.append(
+            (f"{row.row}, n={row.result.n:,}{span}", result.estimate, result.interval)
+        )
+    top_labels = [label for label, _, _ in top]
+    top_intervals = [interval for _, _, interval in top]
     right = [
         (f"T, n={contrast.n_high:,} vs {contrast.n_low:,}", contrast),
         (
@@ -830,14 +842,14 @@ def plot_sensitivity(
         _dot_interval_rows(
             axis_top,
             top_labels,
-            [r.lead.estimate for r in top_results],
-            [r.lead.interval for r in top_results],
+            [estimate for _, estimate, _ in top],
+            top_intervals,
             theme,
             highlight_first=True,
         )
         axis_top.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
-        upper = max(r.lead.interval[1] for r in top_results)
-        lowest = min(r.lead.interval[0] for r in top_results)
+        upper = max(hi for _, hi in top_intervals)
+        lowest = min(lo for lo, _ in top_intervals)
         axis_top.set_xlim(min(-config.negligible_threshold_min, lowest) - 2, upper + 14)
         _band_labels(axis_top, config, theme)
         axis_top.set_xlabel("Change in OP-18b (minutes)")
@@ -860,6 +872,18 @@ def plot_sensitivity(
         )
         axis_bottom.set_title("Tier contrast", fontsize=theme.font_size)
         figure.tight_layout()
+        figure.text(
+            0.01,
+            -0.02,
+            "B: 2018 to 2019. C: no shortened collection period. D: at least 100 "
+            "charts in both years. Primary, states resampled: whole "
+            "states drawn instead of hospitals.\n"
+            "T: very-high vs low volume tier. A: T without critical access hospitals.",
+            ha="left",
+            va="top",
+            fontsize=8,
+            color=theme.ink_secondary,
+        )
     return figure
 
 
@@ -958,9 +982,10 @@ def plot_persistence(
         left.set_ylabel("2025 OP-18b (minutes)")
         left.set_title("Persistence", fontsize=theme.font_size)
         if (~inside).any():
+            # Below the axis title, clear of the points.
             left.annotate(
                 f"{int((~inside).sum())} beyond {upper:.0f} min not shown",
-                xy=(0.97, 0.12),
+                xy=(1.0, -0.3),
                 xycoords="axes fraction",
                 ha="right",
                 fontsize=8,
