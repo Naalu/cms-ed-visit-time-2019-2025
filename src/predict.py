@@ -400,3 +400,29 @@ def prediction_band_by_quintile(
             }
         )
     return pd.DataFrame(rows)
+
+
+def decile_calibration(
+    predicted: FloatArray, observed: FloatArray, n_bins: int = 10
+) -> pd.DataFrame:
+    """Mean prediction and mean observed value within each decile of prediction.
+
+    Bins are quantiles of ``predicted``. Ties that would make two bin edges
+    equal raise an error instead of silently merging bins, so the figure and
+    the report's sentence always describe the same number of bins.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per bin: ``mean predicted``, ``mean observed`` and ``gap``
+        (mean predicted minus mean observed), in minutes.
+    """
+    bins = pd.qcut(np.asarray(predicted, dtype=np.float64), n_bins, labels=False)
+    table = (
+        pd.DataFrame({"predicted": predicted, "observed": observed, "bin": bins})
+        .groupby("bin")[["predicted", "observed"]]
+        .mean()
+        .rename(columns={"predicted": "mean predicted", "observed": "mean observed"})
+    )
+    table["gap"] = table["mean predicted"] - table["mean observed"]
+    return table.reset_index(drop=True)

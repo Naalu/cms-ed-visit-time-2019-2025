@@ -18,6 +18,7 @@ from src.predict import (
     TrainingMedianModel,
     add_prediction_features,
     cross_validate,
+    decile_calibration,
     grouped_folds,
     model_specs,
     prediction_band,
@@ -234,3 +235,18 @@ def test_prediction_band_by_quintile_splits_on_the_baseline() -> None:
     table = prediction_band_by_quintile(cv, "m", baseline, 0.8)
     assert table["lower (min)"].tolist() == [0.0, 1.0, 2.0, 3.0, 4.0]
     assert table["width (min)"].tolist() == [0.0] * 5
+
+
+def test_decile_calibration_by_hand() -> None:
+    # Predictions 1..20 in two bins; observed is predicted + 1 in the low bin
+    # and predicted - 3 in the high bin.
+    predicted = np.arange(1.0, 21.0)
+    observed = np.where(predicted <= 10, predicted + 1, predicted - 3)
+    table = decile_calibration(predicted, observed, n_bins=2)
+    assert table["mean predicted"].tolist() == [5.5, 15.5]
+    assert table["gap"].tolist() == [-1.0, 3.0]
+
+
+def test_decile_calibration_refuses_to_merge_tied_bins() -> None:
+    with pytest.raises(ValueError):
+        decile_calibration(np.ones(20), np.ones(20), n_bins=10)
