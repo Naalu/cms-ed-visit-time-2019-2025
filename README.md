@@ -2,12 +2,12 @@
 
 [![CI](https://github.com/Naalu/cms-ed-visit-time-2019-2025/actions/workflows/ci.yml/badge.svg)](https://github.com/Naalu/cms-ed-visit-time-2019-2025/actions/workflows/ci.yml)
 
-**At the 3,787 hospitals that reported CMS measure OP-18b in both 2019 and 2025, the typical hospital's median emergency-department visit for patients treated and sent home was 15.0 minutes longer in 2025 than in 2019 (95% bootstrap interval 14.0 to 16.0), about 11% of its 2019 time.**
+**At the 3,787 hospitals that reported CMS measure OP-18b in both 2019 and 2025, the typical hospital's median emergency-department visit for patients treated and sent home was 15.0 minutes longer in 2025 than in 2019 (95% bootstrap interval 14.0 to 16.0), about 11.2% of its 2019 time.**
 
 ![Median change in OP-18b with 95% bootstrap intervals, overall and by 2018 ED volume tier](figures/r3_change_by_tier.png)
 
 - **Size.** Well past a 5-minute change treated as negligible, and right at a 15-minute benchmark for a meaningful operational change. Both thresholds were fixed before any change was computed.
-- **Breadth.** 64.6% of hospitals got slower by more than 5 minutes. Low-volume EDs changed least (median +10 minutes, against +19 to +21 in the other tiers).
+- **Breadth.** 64.6% of hospitals got slower by more than 5 minutes. Low-volume EDs changed least (median +10.0 minutes, against +19.0 to +21.0 in the other tiers).
 - **Checks.** Resampling whole states instead of hospitals widens the interval to 12.0 to 17.5 minutes, with the same reading. The same pipeline gives +2.0 minutes for the single year from 2018 to 2019. Two time points cannot say whether the 2019 to 2025 change came gradually or all at once.
 - **Benchmark, not a ranking.** A hospital's expected 2025 time given its 2019 time is about 21.6 + 0.96 × its 2019 time; out of sample, 80% of hospitals landed within −32.8 to +37.3 minutes of that value, a band about 48 minutes wide for the fastest fifth of hospitals and 94 for the slowest. It is a rough reference for one hospital and should not be used to rank hospitals.
 - **Limits.** These are hospitals that kept reporting, the data say nothing about why times changed, and OP-18b leaves out admitted patients and the boarding that affects them.
