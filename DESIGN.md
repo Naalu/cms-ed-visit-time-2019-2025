@@ -45,6 +45,8 @@ Each stage has a fixed contract:
 | `inference` | The plan's analyses: who enters each one, and how it is read | `primary_analysis`, `tier_contrast`, `sensitivity_rows`, `threshold_reading` |
 | `predict` | Secondary, ungraded prediction analysis | `Predictor` protocol, `LeastSquaresModel`, two baselines, `grouped_folds`, `cross_validate` → `CVResult` |
 | `plots` | One function per figure, one shared theme | `Theme`, `plot_*`, `save_figure` |
+| `animate` | The three teaching GIFs, built once and committed | `bootstrap_frames`, `permutation_frames`, `cv_frames`, `write_gif` |
+| `pipeline` | Command-line run of the pipeline and primary analysis, without Quarto | `run` → `PipelineSummary`, `main` |
 
 `resample` knows nothing about hospitals and `inference` knows nothing about resampling internals. That split keeps the statistics testable against textbook answers (exact enumeration, closed-form standard errors) and keeps the population rules (which hospitals enter the tier contrast, what row C drops) in one place where they can be tested on small hand-made tables.
 

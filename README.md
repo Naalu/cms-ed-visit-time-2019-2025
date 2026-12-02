@@ -1,5 +1,7 @@
 # Treated-and-released ED visit time at CMS-reporting hospitals, 2019 vs 2025
 
+[![CI](https://github.com/Naalu/cms-ed-visit-time-2019-2025/actions/workflows/ci.yml/badge.svg)](https://github.com/Naalu/cms-ed-visit-time-2019-2025/actions/workflows/ci.yml)
+
 **At the 3,787 hospitals that reported CMS measure OP-18b in both 2019 and 2025, the typical hospital's median emergency-department visit for patients treated and sent home was 15.0 minutes longer in 2025 than in 2019 (95% bootstrap interval 14.0 to 16.0), about 11% of its 2019 time.**
 
 ![Median change in OP-18b with 95% bootstrap intervals, overall and by 2018 ED volume tier](figures/r3_change_by_tier.png)
@@ -24,6 +26,14 @@ uv run --with quarto-cli==1.11.9 quarto render
 ```
 
 The second line fetches a pinned Quarto from PyPI, so no separate Quarto install is needed (with Quarto already installed, `uv run quarto render` does the same). The render reads only committed files, takes about 30 seconds, and writes `docs/report/analysis.html`, `figures/*.png` and `data/processed/analysis.csv`. Every random step uses seed 20261210 through named streams, so re-rendering reproduces every number, figure and table byte for byte; CI checks the figures and the table on every push. Without uv: `pip install -r requirements.txt`, then `quarto render`.
+
+To run the pipeline and the primary analysis without Quarto (about two seconds; prints the headline and writes `data/processed/analysis.csv`):
+
+```bash
+uv run python -m src.pipeline
+```
+
+The three animations are built separately, since they take a minute and never change unless the code does: `uv run python -m src.animate`.
 
 To check the committed extracts against CMS again (this downloads about 70 MB of archives into `data/cache/`, which is not committed):
 
@@ -67,6 +77,13 @@ flowchart TB
 
 The estimand is the median of each hospital's own change, d = 2025 − 2019. Its interval comes from a paired bootstrap (10,000 resamples of hospitals, percentile interval, Monte Carlo error from 10 batches), cross-checked with a distribution-free sign-test interval. One pre-specified contrast, very-high- vs low-volume EDs, gets a within-tier bootstrap interval and a permutation test. Sensitivity rows drop critical access hospitals, shortened collection periods and small chart samples, and rerun the pipeline on 2018 to 2019. A secondary, ungraded section predicts 2025 from history with state-grouped cross-validation. Section 5.5 of the report explains each choice against the alternatives.
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="figures/animations/a1_bootstrap.png">
+  <img src="figures/animations/a1_bootstrap.gif" alt="Animation of the bootstrap: a grid of hospitals shaded by how often each is drawn in one resample, beside a histogram of resample medians building up around 15 minutes." width="720">
+</picture>
+
+*The bootstrap in motion: each frame draws 3,787 hospitals with replacement (about 37% are not picked at all) and adds the resample's median to the histogram. The report also animates the permutation test and the cross-validation.*
+
 ## Repository layout
 
 | Path | Contents |
@@ -76,11 +93,11 @@ The estimand is the median of each hospital's own change, d = 2025 − 2019. Its
 | `data/raw/` | Committed CMS extracts and `manifest.json` |
 | `data/processed/` | `analysis.csv`, one row per matched hospital (written by the render) |
 | `sql/` | Staging schema, pivot/join, attrition |
-| `src/` | `config`, `acquire`, `clean`, `validate`, `describe`, `resample`, `inference`, `predict`, `plots` |
+| `src/` | `config`, `acquire`, `clean`, `validate`, `describe`, `resample`, `inference`, `predict`, `plots`, `animate`, `pipeline` |
 | `tests/` | pytest suite, one file per module |
 | `report/` | Quarto source |
 | `docs/` | Rendered report |
-| `figures/` | PNG figures written by the render |
+| `figures/` | PNG figures written by the render; `figures/animations/` holds the three GIFs (built with `uv run python -m src.animate`, not at render) and a still of each |
 
 ## Tests and CI
 

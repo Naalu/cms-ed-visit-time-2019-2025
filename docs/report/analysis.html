@@ -6311,7 +6311,7 @@ Table 8: Assumption checks. Every check must pass for the report to render.
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>module_rows <span class="op">=</span> []</span>
 <span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> name <span class="kw">in</span> [</span>
-<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;config&quot;</span>, <span class="st">&quot;acquire&quot;</span>, <span class="st">&quot;clean&quot;</span>, <span class="st">&quot;validate&quot;</span>, <span class="st">&quot;describe&quot;</span>, <span class="st">&quot;resample&quot;</span>, <span class="st">&quot;inference&quot;</span>, <span class="st">&quot;predict&quot;</span>, <span class="st">&quot;plots&quot;</span>, <span class="st">&quot;animate&quot;</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;config&quot;</span>, <span class="st">&quot;acquire&quot;</span>, <span class="st">&quot;clean&quot;</span>, <span class="st">&quot;validate&quot;</span>, <span class="st">&quot;describe&quot;</span>, <span class="st">&quot;resample&quot;</span>, <span class="st">&quot;inference&quot;</span>, <span class="st">&quot;predict&quot;</span>, <span class="st">&quot;plots&quot;</span>, <span class="st">&quot;animate&quot;</span>, <span class="st">&quot;pipeline&quot;</span></span>
 <span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>]:</span>
 <span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>    module <span class="op">=</span> importlib.import_module(<span class="ss">f&quot;src.</span><span class="sc">{</span>name<span class="sc">}</span><span class="ss">&quot;</span>)</span>
 <span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>    public <span class="op">=</span> [</span>
@@ -6343,75 +6343,81 @@ Table 9: Modules in <code>src/</code>, with each module’s purpose (from its d
 <style type="text/css">
 </style>
 
-<table id="T_9dbf9783aa" class="cell caption-top table table-sm table-striped small">
+<table id="T_0c0cc1038a" class="cell caption-top table table-sm table-striped small">
 <thead>
 <tr class="header">
-<th id="T_9dbf9783aa_level0_col0" class="col_heading level0 col0" data-quarto-table-cell-role="th">module</th>
-<th id="T_9dbf9783aa_level0_col1" class="col_heading level0 col1" data-quarto-table-cell-role="th">purpose</th>
-<th id="T_9dbf9783aa_level0_col2" class="col_heading level0 col2" data-quarto-table-cell-role="th">classes</th>
-<th id="T_9dbf9783aa_level0_col3" class="col_heading level0 col3" data-quarto-table-cell-role="th">functions</th>
+<th id="T_0c0cc1038a_level0_col0" class="col_heading level0 col0" data-quarto-table-cell-role="th">module</th>
+<th id="T_0c0cc1038a_level0_col1" class="col_heading level0 col1" data-quarto-table-cell-role="th">purpose</th>
+<th id="T_0c0cc1038a_level0_col2" class="col_heading level0 col2" data-quarto-table-cell-role="th">classes</th>
+<th id="T_0c0cc1038a_level0_col3" class="col_heading level0 col3" data-quarto-table-cell-role="th">functions</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td id="T_9dbf9783aa_row0_col0" class="data row0 col0">src/config.py</td>
-<td id="T_9dbf9783aa_row0_col1" class="data row0 col1">Single source of truth for analysis settings and CMS snapshot metadata.</td>
-<td id="T_9dbf9783aa_row0_col2" class="data row0 col2">SnapshotRole, MeasureWindow, SnapshotSpec, DataSourceConfig, AnalysisConfig</td>
-<td id="T_9dbf9783aa_row0_col3" class="data row0 col3">–</td>
+<td id="T_0c0cc1038a_row0_col0" class="data row0 col0">src/config.py</td>
+<td id="T_0c0cc1038a_row0_col1" class="data row0 col1">Single source of truth for analysis settings and CMS snapshot metadata.</td>
+<td id="T_0c0cc1038a_row0_col2" class="data row0 col2">SnapshotRole, MeasureWindow, SnapshotSpec, DataSourceConfig, AnalysisConfig</td>
+<td id="T_0c0cc1038a_row0_col3" class="data row0 col3">–</td>
 </tr>
 <tr class="even">
-<td id="T_9dbf9783aa_row1_col0" class="data row1 col0">src/acquire.py</td>
-<td id="T_9dbf9783aa_row1_col1" class="data row1 col1">Download CMS hospital archive snapshots and write the committed raw extracts.</td>
-<td id="T_9dbf9783aa_row1_col2" class="data row1 col2">AcquisitionError, ArchiveEntry, ExtractRecord, CmsArchiveClient</td>
-<td id="T_9dbf9783aa_row1_col3" class="data row1 col3">find_member, read_member_rows, verify_window, sha256_of, write_rows, extract_snapshot, build_manifest, write_manifest, read_manifest, compare_with_manifest, acquire_all, main</td>
+<td id="T_0c0cc1038a_row1_col0" class="data row1 col0">src/acquire.py</td>
+<td id="T_0c0cc1038a_row1_col1" class="data row1 col1">Download CMS hospital archive snapshots and write the committed raw extracts.</td>
+<td id="T_0c0cc1038a_row1_col2" class="data row1 col2">AcquisitionError, ArchiveEntry, ExtractRecord, CmsArchiveClient</td>
+<td id="T_0c0cc1038a_row1_col3" class="data row1 col3">find_member, read_member_rows, verify_window, sha256_of, write_rows, extract_snapshot, build_manifest, write_manifest, read_manifest, compare_with_manifest, acquire_all, main</td>
 </tr>
 <tr class="odd">
-<td id="T_9dbf9783aa_row2_col0" class="data row2 col0">src/clean.py</td>
-<td id="T_9dbf9783aa_row2_col1" class="data row2 col1">Turn the committed raw extracts into the one-row-per-hospital analysis table.</td>
-<td id="T_9dbf9783aa_row2_col2" class="data row2 col2">DataRuleError, StagedData</td>
-<td id="T_9dbf9783aa_row2_col3" class="data row2 col3">read_extract, standardize_column_names, standardize_ccn, parse_score, parse_footnote_codes, has_footnote_code, normalize_tier, parse_sample_size, stage_measures, stage_hospital_info, build_database, run_query, add_change_scores, matched_pairs, write_analysis_table, load_raw_extracts, build_staged_data, load_footnote_crosswalks</td>
+<td id="T_0c0cc1038a_row2_col0" class="data row2 col0">src/clean.py</td>
+<td id="T_0c0cc1038a_row2_col1" class="data row2 col1">Turn the committed raw extracts into the one-row-per-hospital analysis table.</td>
+<td id="T_0c0cc1038a_row2_col2" class="data row2 col2">DataRuleError, StagedData</td>
+<td id="T_0c0cc1038a_row2_col3" class="data row2 col3">read_extract, standardize_column_names, standardize_ccn, parse_score, parse_footnote_codes, has_footnote_code, normalize_tier, parse_sample_size, stage_measures, stage_hospital_info, build_database, run_query, add_change_scores, matched_pairs, write_analysis_table, load_raw_extracts, build_staged_data, load_footnote_crosswalks</td>
 </tr>
 <tr class="even">
-<td id="T_9dbf9783aa_row3_col0" class="data row3 col0">src/validate.py</td>
-<td id="T_9dbf9783aa_row3_col1" class="data row3 col1">Explicit checks of the assumptions the analysis relies on.</td>
-<td id="T_9dbf9783aa_row3_col2" class="data row3 col2">Check, ValidationReport</td>
-<td id="T_9dbf9783aa_row3_col3" class="data row3 col3">check_manifest, validate_analysis_table</td>
+<td id="T_0c0cc1038a_row3_col0" class="data row3 col0">src/validate.py</td>
+<td id="T_0c0cc1038a_row3_col1" class="data row3 col1">Explicit checks of the assumptions the analysis relies on.</td>
+<td id="T_0c0cc1038a_row3_col2" class="data row3 col2">Check, ValidationReport</td>
+<td id="T_0c0cc1038a_row3_col3" class="data row3 col3">check_manifest, validate_analysis_table</td>
 </tr>
 <tr class="odd">
-<td id="T_9dbf9783aa_row4_col0" class="data row4 col0">src/describe.py</td>
-<td id="T_9dbf9783aa_row4_col1" class="data row4 col1">Descriptive summaries and table formatting for the report.</td>
-<td id="T_9dbf9783aa_row4_col2" class="data row4 col2">SelectionFacts</td>
-<td id="T_9dbf9783aa_row4_col3" class="data row4 col3">display_table, attrition_summary, not_available_codes, share_not_available_with_any, count_type_changes, reporting_groups, funnel_steps, link_lost_by_address, selection_facts, largest_changes, extreme_values, footnote_glossary, codes_in, year_summary, change_bands, tier_summary</td>
+<td id="T_0c0cc1038a_row4_col0" class="data row4 col0">src/describe.py</td>
+<td id="T_0c0cc1038a_row4_col1" class="data row4 col1">Descriptive summaries and table formatting for the report.</td>
+<td id="T_0c0cc1038a_row4_col2" class="data row4 col2">SelectionFacts</td>
+<td id="T_0c0cc1038a_row4_col3" class="data row4 col3">display_table, attrition_summary, not_available_codes, share_not_available_with_any, count_type_changes, reporting_groups, funnel_steps, link_lost_by_address, selection_facts, largest_changes, extreme_values, footnote_glossary, codes_in, year_summary, change_bands, tier_summary</td>
 </tr>
 <tr class="even">
-<td id="T_9dbf9783aa_row5_col0" class="data row5 col0">src/resample.py</td>
-<td id="T_9dbf9783aa_row5_col1" class="data row5 col1">Bootstrap and permutation methods for the change scores.</td>
-<td id="T_9dbf9783aa_row5_col2" class="data row5 col2">MonteCarloSummary, BootstrapResult, PermutationResult</td>
-<td id="T_9dbf9783aa_row5_col3" class="data row5 col3">median_of_rows, mean_of_rows, task_rng, percentile_interval, batch_summary, bootstrap, bootstrap_difference, permutation_test, plugin_se_of_mean, order_statistic_interval, cluster_bootstrap_median</td>
+<td id="T_0c0cc1038a_row5_col0" class="data row5 col0">src/resample.py</td>
+<td id="T_0c0cc1038a_row5_col1" class="data row5 col1">Bootstrap and permutation methods for the change scores.</td>
+<td id="T_0c0cc1038a_row5_col2" class="data row5 col2">MonteCarloSummary, BootstrapResult, PermutationResult</td>
+<td id="T_0c0cc1038a_row5_col3" class="data row5 col3">median_of_rows, mean_of_rows, task_rng, percentile_interval, batch_summary, bootstrap, bootstrap_difference, permutation_test, plugin_se_of_mean, order_statistic_interval, cluster_bootstrap_median</td>
 </tr>
 <tr class="odd">
-<td id="T_9dbf9783aa_row6_col0" class="data row6 col0">src/inference.py</td>
-<td id="T_9dbf9783aa_row6_col1" class="data row6 col1">The pre-specified analyses from ANALYSIS_PLAN.md, built on src.resample.</td>
-<td id="T_9dbf9783aa_row6_col2" class="data row6 col2">PrimaryResult, ContrastResult, SensitivityRow, SubgroupResult</td>
-<td id="T_9dbf9783aa_row6_col3" class="data row6 col3">change_bootstrap, primary_analysis, tier_contrast, sensitivity_rows, tier_subgroups, state_clustered_median, threshold_reading</td>
+<td id="T_0c0cc1038a_row6_col0" class="data row6 col0">src/inference.py</td>
+<td id="T_0c0cc1038a_row6_col1" class="data row6 col1">The pre-specified analyses from ANALYSIS_PLAN.md, built on src.resample.</td>
+<td id="T_0c0cc1038a_row6_col2" class="data row6 col2">PrimaryResult, ContrastResult, SensitivityRow, SubgroupResult</td>
+<td id="T_0c0cc1038a_row6_col3" class="data row6 col3">change_bootstrap, primary_analysis, tier_contrast, sensitivity_rows, tier_subgroups, state_clustered_median, threshold_reading</td>
 </tr>
 <tr class="even">
-<td id="T_9dbf9783aa_row7_col0" class="data row7 col0">src/predict.py</td>
-<td id="T_9dbf9783aa_row7_col1" class="data row7 col1">Out-of-sample prediction of a hospital&#39;s 2025 OP-18b (secondary analysis).</td>
-<td id="T_9dbf9783aa_row7_col2" class="data row7 col2">Predictor, TrainingMedianModel, NationalShiftModel, LeastSquaresModel, CVResult</td>
-<td id="T_9dbf9783aa_row7_col3" class="data row7 col3">add_prediction_features, tier_column, model_specs, grouped_folds, random_folds, cross_validate, state_bootstrap_mae_differences, state_bootstrap_slope, prediction_band, prediction_band_by_quintile</td>
+<td id="T_0c0cc1038a_row7_col0" class="data row7 col0">src/predict.py</td>
+<td id="T_0c0cc1038a_row7_col1" class="data row7 col1">Out-of-sample prediction of a hospital&#39;s 2025 OP-18b (secondary analysis).</td>
+<td id="T_0c0cc1038a_row7_col2" class="data row7 col2">Predictor, TrainingMedianModel, NationalShiftModel, LeastSquaresModel, CVResult</td>
+<td id="T_0c0cc1038a_row7_col3" class="data row7 col3">add_prediction_features, tier_column, model_specs, grouped_folds, random_folds, cross_validate, state_bootstrap_mae_differences, state_bootstrap_slope, prediction_band, prediction_band_by_quintile</td>
 </tr>
 <tr class="odd">
-<td id="T_9dbf9783aa_row8_col0" class="data row8 col0">src/plots.py</td>
-<td id="T_9dbf9783aa_row8_col1" class="data row8 col1">Static figures for the report (matplotlib).</td>
-<td id="T_9dbf9783aa_row8_col2" class="data row8 col2">Theme</td>
-<td id="T_9dbf9783aa_row8_col3" class="data row8 col3">save_figure, signed, plot_attrition_funnel, plot_estimand_schematic, plot_change_histogram, plot_paired_scatter, interval_text, plot_change_by_tier, plot_bootstrap_distribution, plot_permutation_and_bootstrap, plot_sensitivity, plot_mae_differences, plot_persistence, draw_state_tiles, plot_cv_folds, plot_calibration</td>
+<td id="T_0c0cc1038a_row8_col0" class="data row8 col0">src/plots.py</td>
+<td id="T_0c0cc1038a_row8_col1" class="data row8 col1">Static figures for the report (matplotlib).</td>
+<td id="T_0c0cc1038a_row8_col2" class="data row8 col2">Theme</td>
+<td id="T_0c0cc1038a_row8_col3" class="data row8 col3">save_figure, signed, plot_attrition_funnel, plot_estimand_schematic, plot_change_histogram, plot_paired_scatter, interval_text, plot_change_by_tier, plot_bootstrap_distribution, plot_permutation_and_bootstrap, plot_sensitivity, plot_mae_differences, plot_persistence, draw_state_tiles, plot_cv_folds, plot_calibration</td>
 </tr>
 <tr class="even">
-<td id="T_9dbf9783aa_row9_col0" class="data row9 col0">src/animate.py</td>
-<td id="T_9dbf9783aa_row9_col1" class="data row9 col1">Animated GIFs that show how the bootstrap and the permutation test work.</td>
-<td id="T_9dbf9783aa_row9_col2" class="data row9 col2">Schedule</td>
-<td id="T_9dbf9783aa_row9_col3" class="data row9 col3">write_gif, waffle_shape, bootstrap_draw_counts, bootstrap_frames, permutation_labels, permutation_frames, cv_frames, build_all, main</td>
+<td id="T_0c0cc1038a_row9_col0" class="data row9 col0">src/animate.py</td>
+<td id="T_0c0cc1038a_row9_col1" class="data row9 col1">Animated GIFs that show how the bootstrap and the permutation test work.</td>
+<td id="T_0c0cc1038a_row9_col2" class="data row9 col2">Schedule</td>
+<td id="T_0c0cc1038a_row9_col3" class="data row9 col3">write_gif, waffle_shape, bootstrap_draw_counts, bootstrap_frames, permutation_labels, permutation_frames, cv_frames, build_all, main</td>
+</tr>
+<tr class="odd">
+<td id="T_0c0cc1038a_row10_col0" class="data row10 col0">src/pipeline.py</td>
+<td id="T_0c0cc1038a_row10_col1" class="data row10 col1">Run the data pipeline and the primary analysis without Quarto.</td>
+<td id="T_0c0cc1038a_row10_col2" class="data row10 col2">PipelineSummary</td>
+<td id="T_0c0cc1038a_row10_col3" class="data row10 col3">run, main</td>
 </tr>
 </tbody>
 </table>
@@ -8701,7 +8707,7 @@ Table 17: CMS footnote text for every code in <a href="#tbl-attrition-detail" c
 <span id="cb35-520"><a href="#cb35-520" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb35-521"><a href="#cb35-521" aria-hidden="true" tabindex="-1"></a>module_rows <span class="op">=</span> []</span>
 <span id="cb35-522"><a href="#cb35-522" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> name <span class="kw">in</span> [</span>
-<span id="cb35-523"><a href="#cb35-523" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;config&quot;</span>, <span class="st">&quot;acquire&quot;</span>, <span class="st">&quot;clean&quot;</span>, <span class="st">&quot;validate&quot;</span>, <span class="st">&quot;describe&quot;</span>, <span class="st">&quot;resample&quot;</span>, <span class="st">&quot;inference&quot;</span>, <span class="st">&quot;predict&quot;</span>, <span class="st">&quot;plots&quot;</span>, <span class="st">&quot;animate&quot;</span></span>
+<span id="cb35-523"><a href="#cb35-523" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;config&quot;</span>, <span class="st">&quot;acquire&quot;</span>, <span class="st">&quot;clean&quot;</span>, <span class="st">&quot;validate&quot;</span>, <span class="st">&quot;describe&quot;</span>, <span class="st">&quot;resample&quot;</span>, <span class="st">&quot;inference&quot;</span>, <span class="st">&quot;predict&quot;</span>, <span class="st">&quot;plots&quot;</span>, <span class="st">&quot;animate&quot;</span>, <span class="st">&quot;pipeline&quot;</span></span>
 <span id="cb35-524"><a href="#cb35-524" aria-hidden="true" tabindex="-1"></a>]:</span>
 <span id="cb35-525"><a href="#cb35-525" aria-hidden="true" tabindex="-1"></a>    module <span class="op">=</span> importlib.import_module(<span class="ss">f&quot;src.</span><span class="sc">{</span>name<span class="sc">}</span><span class="ss">&quot;</span>)</span>
 <span id="cb35-526"><a href="#cb35-526" aria-hidden="true" tabindex="-1"></a>    public <span class="op">=</span> [</span>
