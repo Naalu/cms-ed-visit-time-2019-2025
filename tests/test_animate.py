@@ -1,0 +1,87 @@
+"""Tests for the animation helpers, on small inputs (the real GIFs are built apart)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from PIL import Image
+
+from src.animate import (
+    MAX_COLOURS,
+    Schedule,
+    bootstrap_draw_counts,
+    bootstrap_frames,
+    permutation_frames,
+    permutation_labels,
+    waffle_shape,
+    write_gif,
+)
+from src.config import AnalysisConfig
+from src.inference import primary_analysis
+from src.plots import Theme
+from src.resample import task_rng
+
+THEME = Theme()
+TINY = Schedule(single_frames=2, jump_sizes=(3,))
+
+
+def test_waffle_shape_holds_every_cell() -> None:
+    assert waffle_shape(3787) == (62, 62)
+    assert waffle_shape(10) == (3, 4)
+    for n in (1, 7, 100, 101):
+        rows, columns = waffle_shape(n)
+        assert rows * columns >= n and (rows - 1) * columns < n
+
+
+def test_schedule_totals() -> None:
+    assert TINY.cumulative() == [1, 2, 5]
+    assert Schedule().cumulative()[-1] == 2_000
+
+
+def test_draw_counts_are_with_replacement_and_sum_to_n() -> None:
+    draws = list(bootstrap_draw_counts(50, 200, task_rng(0, "t")))
+    assert all(int(c.sum()) == 50 for c in draws)
+    # About (1 - 1/n)^n of units are not drawn, near e^-1 = 0.37.
+    blank = np.mean([np.mean(c == 0) for c in draws])
+    assert abs(blank - (1 - 1 / 50) ** 50) < 0.02
+
+
+def test_permutation_labels_keep_group_sizes() -> None:
+    for labels in permutation_labels(4, 6, 20, task_rng(0, "p")):
+        assert labels.sum() == 4 and len(labels) == 10
+
+
+def test_animation_stream_leaves_reported_results_unchanged() -> None:
+    config = AnalysisConfig(n_bootstrap=200, n_permutation=200, n_mc_batches=2)
+    matched = pd.DataFrame({"change_min": task_rng(0, "d").normal(15, 30, 300).round()})
+    before = primary_analysis(matched, config)
+    bootstrap_frames(
+        np.sort(matched["change_min"].to_numpy()),
+        THEME,
+        task_rng(config.seed, "animation A1"),
+        TINY,
+    )
+    after = primary_analysis(matched, config)
+    assert np.array_equal(before.median.replicates, after.median.replicates)
+
+
+def test_frames_and_gif_files(tmp_path: Path) -> None:
+    values = np.sort(task_rng(0, "v").normal(15, 30, 40).round())
+    frames = bootstrap_frames(values, THEME, task_rng(0, "a1"), TINY)
+    assert len(frames) == len(TINY.cumulative())
+    perm = permutation_frames(values[:15], values[15:], THEME, task_rng(0, "a2"), TINY)
+    assert len(perm) == len(TINY.cumulative()) + 1  # plus the real-labels frame
+    # The first call has a negative observed T (group a is the faster one);
+    # swapping the groups checks a positive one.
+    flipped = permutation_frames(
+        values[25:], values[:25], THEME, task_rng(0, "a2"), TINY
+    )
+    assert len(flipped) == len(perm)
+    gif, still = write_gif(frames, tmp_path / "x.gif", [100] * len(frames))
+    with Image.open(gif) as image:
+        assert getattr(image, "n_frames", 1) == len(frames)
+        assert len(image.getpalette() or []) // 3 <= MAX_COLOURS
+    with Image.open(still) as image:
+        assert image.size == frames[-1].size
