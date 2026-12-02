@@ -16,6 +16,7 @@ resample per row and returns one value per row.
 
 from __future__ import annotations
 
+import math
 import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -419,3 +420,33 @@ def plugin_se_of_mean(values: FloatArray) -> float:
     values = np.asarray(values, dtype=np.float64)
     n = len(values)
     return float(values.std(ddof=1) * np.sqrt((n - 1) / n) / np.sqrt(n))
+
+
+def order_statistic_interval(values: FloatArray, level: float) -> tuple[float, float]:
+    """Distribution-free (sign-test) confidence interval for a median.
+
+    The interval is [x_(k), x_(n-k+1)] for the largest k with
+    P(Binomial(n, 1/2) <= k - 1) <= (1 - level) / 2, so its coverage is at
+    least ``level`` for any continuous distribution. Used as a cross-check
+    on the bootstrap interval for median(d).
+
+    Raises
+    ------
+    ValueError
+        If ``n`` is too small for any order-statistic interval at ``level``.
+    """
+    ordered = np.sort(np.asarray(values, dtype=np.float64))
+    n = len(ordered)
+    alpha_half = (1 - level) / 2
+    # Exact binomial tail with integer arithmetic: P(B <= j) = sum C(n, i) / 2^n.
+    total = 2**n
+    cumulative = 0
+    k = 0
+    for j in range(n // 2 + 1):
+        cumulative += math.comb(n, j)
+        if cumulative / total > alpha_half:
+            break
+        k = j + 1
+    if k == 0:
+        raise ValueError(f"n = {n} is too small for a {level:.0%} interval")
+    return float(ordered[k - 1]), float(ordered[n - k])

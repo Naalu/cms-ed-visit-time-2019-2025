@@ -17,6 +17,7 @@ from src.resample import (
     bootstrap_difference,
     mean_of_rows,
     median_of_rows,
+    order_statistic_interval,
     percentile_interval,
     permutation_test,
     plugin_se_of_mean,
@@ -204,3 +205,20 @@ def test_permutation_p_is_never_zero_and_null_is_centered() -> None:
     assert result.p_value == pytest.approx(1 / 2_001)
     # Under relabelling the two groups are exchangeable, so T* centers on 0.
     assert abs(np.median(result.replicates)) < 5
+
+
+def test_order_statistic_interval_matches_binomial_table() -> None:
+    values = np.arange(1.0, 11.0)
+    # n = 10: P(B <= 1) = 11/1024 = 0.0107 <= 0.025 < P(B <= 2) = 0.0547,
+    # so k = 2 and the interval is (x_(2), x_(9)), coverage 97.9%.
+    assert order_statistic_interval(values, 0.95) == (2.0, 9.0)
+    # At 90%: P(B <= 2) = 0.0547 > 0.05, so k is still 2.
+    assert order_statistic_interval(values, 0.90) == (2.0, 9.0)
+    # Order does not matter.
+    assert order_statistic_interval(values[::-1], 0.95) == (2.0, 9.0)
+
+
+def test_order_statistic_interval_rejects_tiny_samples() -> None:
+    # n = 5: P(B <= 0) = 1/32 = 0.031 > 0.025, so no 95% interval exists.
+    with pytest.raises(ValueError, match="too small"):
+        order_statistic_interval(np.arange(5.0), 0.95)
