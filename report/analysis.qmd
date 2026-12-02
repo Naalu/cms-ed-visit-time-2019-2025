@@ -20,6 +20,7 @@ from src.describe import (
     change_bands,
     codes_in,
     count_type_changes,
+    EN_DASH,
     display_table,
     extreme_values,
     footnote_glossary,
@@ -79,11 +80,54 @@ theme = Theme()
 
 n_matched = len(matched)
 n_either = len(hospitals)
+
+# The pre-specified analyses (section 5). Each uses its own random stream.
+primary = primary_analysis(matched, config)
+contrast = tier_contrast(matched, config)
+contrast_without_cah = tier_contrast(matched, config, exclude_critical_access=True)
+sensitivity = sensitivity_rows(hospitals, matched, config)
+lead = primary.lead
+reading = threshold_reading(lead.interval, config)
+# Distribution-free cross-check on the median's interval (sign-test inversion).
+sign_test_interval = order_statistic_interval(
+    matched["change_min"].to_numpy(dtype=float), config.ci_level
+)
+assert primary.se_check_passed
 ```
 
 ::: {.callout-note appearance="simple"}
 ## Summary
-*To be written last, from the final numbers.*
+
+```{python}
+#| label: summary
+#| echo: false
+bands_all = change_bands(matched["change_min"], config)["share"].to_numpy()
+low_tier = matched.loc[matched["tier_2018"].eq("low"), "change_min"].median()
+other_tiers = matched.loc[
+    matched["tier_2018"].isin(["medium", "high", "very high"]), "change_min"
+].median()
+pre = {row.row: row.result.lead for row in sensitivity}["B (all)"]
+assert reading == "above the negligible band and overlapping the operational benchmark"
+assert bands_all[3] + bands_all[4] > 0.5 and low_tier < other_tiers
+Markdown(
+    f"Among the {primary.n:,} hospitals that reported CMS measure OP-18b for both "
+    f"2019 and 2025, the typical hospital's median emergency-department visit for "
+    f"patients treated and sent home was **{lead.estimate:.1f} minutes longer in "
+    f"2025** (95% interval {lead.interval[0]:.1f} to {lead.interval[1]:.1f}). That "
+    f"is well past the {config.negligible_threshold_min:g}-minute change treated "
+    f"here as negligible and right at the {config.operational_threshold_min:g}-"
+    f"minute benchmark for a meaningful operational change. The shift was broad: "
+    f"{bands_all[3] + bands_all[4]:.1%} of hospitals got slower by more than "
+    f"{config.negligible_threshold_min:g} minutes, and low-volume EDs changed "
+    f"least (median {low_tier:.1f} minutes, against {other_tiers:.1f} for the "
+    f"other tiers). The same pipeline applied to the single year from 2018 to "
+    f"2019 finds a change of {pre.estimate:.1f} minutes, so the method does not "
+    f"manufacture large changes, but two time points cannot say whether the "
+    f"2019 to 2025 change came gradually or all at once. These are hospitals that kept reporting, the estimate says nothing "
+    f"about why times changed, and the measure leaves out admitted patients and "
+    f"the boarding that affects them."
+)
+```
 :::
 
 # Question and data
@@ -403,7 +447,36 @@ display_table(validation.to_frame())
 
 # Code organization
 
-*To be completed.*
+```{python}
+#| label: tbl-modules
+#| tbl-cap: "Modules in `src/`, with each module's purpose (from its docstring) and its public classes and functions. The table is built from the code, so it cannot fall out of date."
+import importlib
+import inspect
+
+module_rows = []
+for name in ["config", "acquire", "clean", "validate", "describe", "resample", "inference", "plots"]:
+    module = importlib.import_module(f"src.{name}")
+    public = [
+        member_name
+        for member_name, member in vars(module).items()
+        if not member_name.startswith("_")
+        and (inspect.isfunction(member) or inspect.isclass(member))
+        and member.__module__ == module.__name__
+    ]
+    classes = [n for n in public if inspect.isclass(getattr(module, n))]
+    functions = [n for n in public if n not in classes]
+    module_rows.append(
+        {
+            "module": f"src/{name}.py",
+            "purpose": (module.__doc__ or "").strip().splitlines()[0],
+            "classes": ", ".join(classes) or EN_DASH,
+            "functions": ", ".join(functions) or EN_DASH,
+        }
+    )
+display_table(pd.DataFrame(module_rows))
+```
+
+The pipeline runs in stages with fixed contracts (raw extracts, staged tables, one row per hospital, validated matched pairs, result objects), and each stage lives in one module. Classes are used only where there is state or a bundle of values that always travels together: frozen dataclasses for settings (`AnalysisConfig` replaces global constants) and for results, and one stateful HTTP client; every transformation and statistic is a plain, tested function. [`DESIGN.md`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/main/DESIGN.md) gives the stage contracts, the random-stream design, why the code is not an installed package, and the technology choices with the alternatives considered.
 
 # Analysis and visualization {#sec-analysis}
 
@@ -478,7 +551,7 @@ The 2018 volume tier is the hospital's emergency-department volume category befo
 
 ```{python}
 #| label: fig-paired-scatter
-#| fig-cap: "Result R2 (exploratory plot 2): each hospital's 2025 value against its 2019 value, one panel per 2018 volume tier. Points above the dashed 45-degree line got slower."
+#| fig-cap: "Result R2 (exploratory plot 2): each hospital's 2025 value against its 2019 value, one panel per 2018 volume tier. Points above the dashed 45-degree line got slower. Some of the spread around the line is regression to the mean: a hospital whose 2019 value was unusually high for it tends to come down in any later year, and one that was unusually low tends to go up, with no real change in either."
 #| fig-alt: "Four scatter plots of 2025 against 2019 OP-18b, one per volume tier. In every tier most points lie above the 45-degree line. Higher-volume tiers sit further to the right, with longer times in both years."
 save_figure(
     plot_paired_scatter(matched, config, theme),
@@ -526,31 +599,22 @@ Markdown(
 #| fig-alt: "Dot-and-interval chart. All matched hospitals: plus 15.0 minutes, interval 14 to 16, sitting on the 15-minute line. Low tier: plus 10. Medium, high and very high tiers: about plus 19 to plus 21, all to the right of the 15-minute line. No interval reaches the negligible band."
 subgroups = tier_subgroups(matched, config)
 save_figure(
-    plot_change_by_tier(subgroups, config, theme),
+    plot_change_by_tier(
+        subgroups,
+        config,
+        theme,
+        title=(
+            f"The typical hospital's visit got {lead.estimate:.1f} minutes longer; "
+            f"low-volume EDs changed least"
+        ),
+    ),
     config.figures_dir / "r3_change_by_tier.png",
 );
 ```
 
 # Computational method {#sec-method}
 
-```{python}
-#| label: run-inference
-#| echo: true
-# Every random step uses its own named stream from the single seed
-# (resample.task_rng), so these results do not depend on the order the
-# analyses run in.
-primary = primary_analysis(matched, config)
-contrast = tier_contrast(matched, config)
-contrast_without_cah = tier_contrast(matched, config, exclude_critical_access=True)
-sensitivity = sensitivity_rows(hospitals, matched, config)
-lead = primary.lead
-reading = threshold_reading(lead.interval, config)
-# Distribution-free cross-check on the median's interval (sign-test inversion).
-sign_test_interval = order_statistic_interval(
-    matched["change_min"].to_numpy(dtype=float), config.ci_level
-)
-assert primary.se_check_passed
-```
+The analyses run in the setup cell at the top of the report (`primary_analysis`, `tier_contrast` and `sensitivity_rows` in `src/inference.py`), so the summary can quote their results. Every random step uses its own named stream from the single seed, so the results do not depend on the order the analyses run in.
 
 ## Graded method: paired bootstrap {#sec-bootstrap}
 
@@ -776,8 +840,11 @@ Markdown(
     f"{pre_matched.interval[1]:.1f}) for the matched set, both inside the "
     f"negligible band. This covers one year and is not a null period, so it is "
     f"not a placebo test. It does show that the pipeline does not manufacture a "
-    f"large change out of year-to-year noise, and that the matched hospitals "
-    f"were not already on a steep upward path before 2019. The pre-period "
+    f"large change out of year-to-year noise. It cannot rule out a steady trend: "
+    f"{pre_all.estimate:.1f} minutes a year for the six years from 2019 to 2025 "
+    f"would add up to about {6 * pre_all.estimate:.0f} minutes, most of the "
+    f"observed change, and with only two time points the data cannot tell a "
+    f"steady drift from a shift. The pre-period "
     f"medians take only {rows['B (all)'].median.n_distinct} distinct bootstrap "
     f"values, so by the plan's rule the mean leads for these rows.\n\n"
     f"**Rows C and D.** Dropping hospitals with a shortened collection period "
@@ -810,7 +877,70 @@ Markdown(
 
 # Reproducibility and limitations {#sec-limitations}
 
-*To be completed.*
+## Reproducing this report
+
+From a clone of the [repository](https://github.com/Naalu/cms-ed-visit-time-2019-2025), with uv and Quarto installed:
+
+```bash
+uv sync
+uv run quarto render
+```
+
+```{python}
+#| label: repro-facts
+#| echo: false
+import platform
+import subprocess
+
+import matplotlib
+import numpy
+
+quarto_version = subprocess.run(
+    ["quarto", "--version"], capture_output=True, text=True, check=False
+).stdout.strip() or "unknown"
+Markdown(
+    f"This render used Python {platform.python_version()}, NumPy "
+    f"{numpy.__version__}, pandas {pd.__version__}, matplotlib "
+    f"{matplotlib.__version__} and Quarto {quarto_version}, with every package "
+    f"version pinned in `uv.lock` (and `requirements.txt` for pip). The render "
+    f"reads only committed files and takes well under a minute. Every random "
+    f"step uses the seed {config.seed} through named streams, so a re-render "
+    f"reproduces every number exactly. The raw extracts are checked against "
+    f"their recorded SHA-256 checksums on every render; "
+    + (
+        "all matched for this render."
+        if not manifest_problems
+        else "**some did not match for this render**: " + ", ".join(manifest_problems)
+    )
+)
+```
+
+The test suite (`uv run pytest`) checks the statistics against known answers and every data rule against hand-built tables, and GitHub Actions runs it with Ruff and mypy on every push.
+
+## Limitations
+
+**What the design can and cannot say**
+
+- **Descriptive, not causal.** The data show that treated-and-released visits were longer in 2025 than in 2019 at the typical reporting hospital. They do not say why: the pandemic, staffing, patient mix, boarding pressure from admitted patients, and changes in how charts are abstracted all happened in the same window, and none is measured here.
+- **Two time points.** Nothing is known about the years in between. The one-year pre-period change (row B) is small, but a steady drift of that size over six years would account for most of the change, and two time points cannot tell a drift from a shift.
+- **Hospital-level, unweighted.** The estimand is the typical hospital, not the typical patient. A large ED and a small one count the same.
+
+**Who is in the data**
+
+- **Hospitals that reported in both years.** Section 2 shows the matched set is typical of 2019 reporters but leaves out a group of small, fast EDs that reported only in 2025 (mostly critical access hospitals), and some hospitals that changed CCN when they converted to critical access or Rural Emergency Hospital status. The estimate should not be read as the change for every ED reporting today.
+- **Matching on CCN.** The plan matches on CCN exactly. Address linkage suggests a few dozen hospitals were renumbered rather than closed; they are counted as lost.
+- **Volume and hospital type overlap.** Most critical access hospitals are in the low-volume tier, so the tier contrast cannot separate volume from hospital type; row A shows part of the difference remains without critical access hospitals.
+
+**What the measure covers**
+
+- **Treated-and-released patients only.** Admitted patients, and the boarding that delays them, are outside OP-18b, even though boarding is one of the main ways crowding slows everyone else down.
+- **The measure itself may have shifted.** The exclusions predate 2019, but abstraction guidance and sampling rules change between versions of the CMS specification manual, and a change that moved every hospital at once would look like a real change here.
+- **Each score is a sample.** OP-18b is a median over a sample of abstracted charts. That sampling error is not resampled; it adds noise to each change score.
+
+**What the interval covers**
+
+- **Between-hospital variation only** (@sec-coverage). It ignores chart sampling, shocks common to all hospitals, selection, and clustering within states and health systems, so it is likely somewhat too narrow.
+- **The interval sits on a lattice.** Medians of whole minutes move in half-minute steps, so the endpoints are coarse; the mean and the sign-test interval are reported beside it.
 
 # Appendix {.appendix}
 
