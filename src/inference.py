@@ -338,20 +338,24 @@ def threshold_reading(interval: tuple[float, float], config: AnalysisConfig) -> 
         config.operational_threshold_min,
     )
     if -negligible <= lower and upper <= negligible:
-        return "entirely within the negligible band"
+        return "lies entirely within the negligible band"
     if lower > operational:
-        return "entirely above the operational benchmark"
+        return "lies entirely above the operational benchmark"
     if upper < -operational:
-        return "entirely below minus the operational benchmark"
+        return "lies entirely below minus the operational benchmark"
     if lower > negligible:
         if upper >= operational:
-            return "above the negligible band and overlapping the operational benchmark"
-        return "above the negligible band but below the operational benchmark"
+            return (
+                "lies above the negligible band and overlaps the operational benchmark"
+            )
+        return "lies above the negligible band but below the operational benchmark"
     if upper < -negligible:
         if lower <= -operational:
             return (
-                "below the negligible band and overlapping minus the operational "
-                "benchmark"
+                "lies below the negligible band and overlaps minus the "
+                "operational benchmark"
             )
-        return "below the negligible band but above minus the operational benchmark"
-    return "overlapping the negligible band"
+        return (
+            "lies below the negligible band but above minus the operational benchmark"
+        )
+    return "overlaps the negligible band"

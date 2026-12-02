@@ -52,8 +52,8 @@ class PipelineSummary:
             f"Data check: {manifest}",
             f"Wrote {self.analysis_csv}",
             f"{lead.name}: {lead.estimate:+.1f} minutes "
-            f"(95% interval {lead.interval[0]:+.1f} to {lead.interval[1]:+.1f}), "
-            f"{self.reading}",
+            f"(95% interval {lead.interval[0]:+.1f} to {lead.interval[1]:+.1f})",
+            f"The interval {self.reading}.",
         ]
 
 

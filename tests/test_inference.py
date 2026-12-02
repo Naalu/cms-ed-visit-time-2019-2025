@@ -141,19 +141,22 @@ def test_tier_subgroups_cover_all_and_each_tier() -> None:
 @pytest.mark.parametrize(
     ("interval", "reading"),
     [
-        ((-2.0, 4.0), "entirely within the negligible band"),
+        ((-2.0, 4.0), "lies entirely within the negligible band"),
         (
             (14.0, 16.0),
-            "above the negligible band and overlapping the operational benchmark",
+            "lies above the negligible band and overlaps the operational benchmark",
         ),
-        ((6.0, 12.0), "above the negligible band but below the operational benchmark"),
-        ((16.0, 22.0), "entirely above the operational benchmark"),
-        ((3.0, 9.0), "overlapping the negligible band"),
+        (
+            (6.0, 12.0),
+            "lies above the negligible band but below the operational benchmark",
+        ),
+        ((16.0, 22.0), "lies entirely above the operational benchmark"),
+        ((3.0, 9.0), "overlaps the negligible band"),
         (
             (-9.0, -6.0),
-            "below the negligible band but above minus the operational benchmark",
+            "lies below the negligible band but above minus the operational benchmark",
         ),
-        ((-30.0, -16.0), "entirely below minus the operational benchmark"),
+        ((-30.0, -16.0), "lies entirely below minus the operational benchmark"),
     ],
 )
 def test_threshold_reading(interval: tuple[float, float], reading: str) -> None:
