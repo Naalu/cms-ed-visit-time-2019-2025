@@ -81,6 +81,12 @@ def fake_archive(tmp_path: Path) -> Path:
             _csv_bytes(HEADER, ROWS[:1], "utf-8"),
         )
         zf.writestr(
+            "y9us-9xdf_2025-09-18_Footnote_Crosswalk.csv",
+            _csv_bytes(
+                ["Footnote", "Footnote Text"], [["5", "Not available."]], "utf-8"
+            ),
+        )
+        zf.writestr(
             "xubh-q36u_2026-10-26_Hospital_General_Information_2.csv",
             _csv_bytes(
                 ["Facility ID", "Hospital Type"], [["010001", "Acute"]], "utf-8"
@@ -189,6 +195,7 @@ def test_extract_keeps_only_target_measures_with_values_unchanged(
     }
     assert any("REH" in m for m in rec.excluded_members)
     assert SPEC.hospital_info_extract_name in by_file
+    assert by_file[SPEC.footnote_extract_name].n_rows == 1
 
 
 def test_extract_stops_on_unexpected_window(fake_archive: Path, tmp_path: Path) -> None:
@@ -415,7 +422,7 @@ def test_manifest_round_trip_and_comparison(fake_archive: Path, tmp_path: Path) 
     assert compare_with_manifest(changed, manifest) == [
         f"{records[0].extract_file}: extract_sha256 changed"
     ]
-    assert compare_with_manifest(records[:1], manifest) == [
-        f"missing from new run: {records[1].extract_file}"
-    ]
+    assert compare_with_manifest(records[:1], manifest) == sorted(
+        f"missing from new run: {r.extract_file}" for r in records[1:]
+    )
     assert compare_with_manifest(records, None) == ["no committed manifest"]

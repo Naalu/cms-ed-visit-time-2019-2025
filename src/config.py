@@ -68,7 +68,8 @@ class SnapshotSpec:
         Expected ED-volume (EDV) collection period in this release.
     keep_hospital_info
         Whether to also extract "Hospital General Information" (hospital
-        type, ownership, state) from this release.
+        type, ownership, state) and CMS's footnote crosswalk from this
+        release.
     """
 
     role: SnapshotRole
@@ -99,6 +100,11 @@ class SnapshotSpec:
     def hospital_info_extract_name(self) -> str:
         """File name of the committed hospital-information extract."""
         return f"hospital_general_info_{self.release_date}.csv"
+
+    @property
+    def footnote_extract_name(self) -> str:
+        """File name of the committed CMS footnote crosswalk (code -> text)."""
+        return f"footnote_crosswalk_{self.release_date}.csv"
 
 
 def _window(start: str, end: str) -> MeasureWindow:

@@ -56,6 +56,8 @@ TIMELY_CARE_PATTERN = r"timelyandeffectivecarehospitalcsv"
 TIMELY_CARE_FAMILY = "timelyandeffectivecare"
 HOSPITAL_INFO_PATTERN = r"hospitalgeneralinformation\d*csv"
 HOSPITAL_INFO_FAMILY = "hospitalgeneralinformation"
+FOOTNOTE_PATTERN = r"footnotecrosswalkcsv"
+FOOTNOTE_FAMILY = "footnote"
 
 
 class AcquisitionError(RuntimeError):
@@ -471,8 +473,8 @@ def extract_snapshot(
 
     The rows of "Timely and Effective Care - Hospital" for each measure in
     ``spec.measure_windows`` are always extracted, after their windows have
-    been checked. "Hospital General Information" is also written in full
-    when ``spec.keep_hospital_info`` is set.
+    been checked. When ``spec.keep_hospital_info`` is set, "Hospital
+    General Information" and the footnote crosswalk are also written in full.
     """
     archive_sha = sha256_of(zip_path)
     records: list[ExtractRecord] = []
@@ -522,6 +524,14 @@ def extract_snapshot(
             )
             header, rows, encoding = read_member_rows(archive, member, max_member_bytes)
             out = out_dir / spec.hospital_info_extract_name
+            write_rows(out, header, rows)
+            records.append(record(out, len(rows), member, encoding, {}, excluded))
+
+            # CMS's own code-to-text table, so footnote meanings shown in the
+            # report come from the source instead of being retyped.
+            member, excluded = find_member(names, FOOTNOTE_PATTERN, FOOTNOTE_FAMILY)
+            header, rows, encoding = read_member_rows(archive, member, max_member_bytes)
+            out = out_dir / spec.footnote_extract_name
             write_rows(out, header, rows)
             records.append(record(out, len(rows), member, encoding, {}, excluded))
     return records
