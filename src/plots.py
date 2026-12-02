@@ -33,6 +33,9 @@ from src.config import AnalysisConfig
 from src.describe import MINUS
 from src.inference import ContrastResult, PrimaryResult, SensitivityRow, SubgroupResult
 
+TIMES = "\u00d7"  # multiplication sign for model equations
+GEQ = "\u2265"
+
 
 @dataclass(frozen=True)
 class Theme:
@@ -246,12 +249,14 @@ def plot_estimand_schematic(theme: Theme) -> Figure:
             np.sort(change), np.arange(len(change)), "o", color=theme.blue, markersize=5
         )
         right.axvline(0, color=theme.baseline, linewidth=1)
+        # Low on the panel, where the short bars leave room right of the line.
         _label_vline(
             right,
             median_change,
             f"median d = {signed(median_change)}",
             theme.orange,
             theme,
+            y=0.36,
         )
         right.axvline(
             change_in_medians,
@@ -263,9 +268,9 @@ def plot_estimand_schematic(theme: Theme) -> Figure:
         # its line, so it cannot run into the median label or line.
         right.annotate(
             f"change in medians = {signed(change_in_medians)}",
-            xy=(change_in_medians, 0.2),
+            xy=(change_in_medians, 0.08),
             xycoords=("data", "axes fraction"),
-            xytext=(0.98, 0.2),
+            xytext=(0.98, 0.08),
             textcoords="axes fraction",
             ha="right",
             va="center",
@@ -355,7 +360,7 @@ def plot_change_histogram(
             0,
             1.13,
             f"Grey band: ±{neg:g} min (negligible). Dashed lines: ±{op:g} min "
-            "(operational benchmark).",
+            "(operational benchmark). Black line: no change.",
             transform=axis.transAxes,
             fontsize=8.5,
             color=theme.ink_secondary,
@@ -509,9 +514,8 @@ def _dot_interval_rows(
             yi,
             "o",
             color=color,
-            markersize=8,
-            markeredgecolor=theme.surface,
-            markeredgewidth=1.5,
+            markersize=7,
+            markeredgewidth=0,
             zorder=4,
         )
         axis.annotate(
@@ -522,6 +526,9 @@ def _dot_interval_rows(
             va="center",
             fontsize=8.5,
             color=theme.ink,
+            # A surface-coloured box keeps reference lines from crossing the text.
+            bbox={"facecolor": theme.surface, "edgecolor": "none", "pad": 1.0},
+            zorder=5,
         )
     axis.set_yticks(y, labels)
     axis.tick_params(axis="y", length=0)
@@ -553,10 +560,33 @@ def plot_change_by_tier(
             axis, labels, estimates, intervals, theme, highlight_first=True
         )
         axis.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
-        axis.set_xlim(-config.negligible_threshold_min - 2, upper + 14)
+        lowest = min(lo for lo, _ in intervals)
+        axis.set_xlim(min(-config.negligible_threshold_min, lowest) - 2, upper + 14)
         _band_labels(axis, config, theme)
         axis.set_xlabel(f"Median change in OP-18b, 2025 {MINUS} 2019 (minutes)")
-        axis.set_title(title, pad=22)
+        axis.text(
+            0,
+            1.07,
+            "Dots: median change. Bars: 95% bootstrap interval.\nGrey band: "
+            f"±{config.negligible_threshold_min:g} min (negligible). Dashed line: "
+            f"+{config.operational_threshold_min:g} min (operational benchmark).",
+            transform=axis.transAxes,
+            va="bottom",
+            fontsize=8.5,
+            color=theme.ink_secondary,
+        )
+        axis.set_title(title, pad=46)
+        n_no_tier = subgroups[0].result.n - sum(g.result.n for g in subgroups[1:])
+        if n_no_tier:
+            axis.text(
+                1,
+                -0.2 * 5 / len(labels),
+                f"{n_no_tier} hospitals without a 2018 tier are in the top row only",
+                transform=axis.transAxes,
+                ha="right",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
     return figure
 
 
@@ -665,13 +695,20 @@ def plot_permutation_and_bootstrap(contrast: ContrastResult, theme: Theme) -> Fi
             theme.orange,
             theme,
         )
+        # Two-sided: values beyond either line count as extreme.
+        top.axvline(
+            -test.observed,
+            color=theme.orange,
+            linewidth=1,
+            linestyle=(0, (4, 3)),
+        )
         p_text = "p < 0.0001" if test.p_value < 1e-4 else f"p = {test.p_value:.4f}"
         # Between the null and the observed line, where there are no bars.
         top.text(
             float(np.abs(test.replicates).max()) + 1.0,
             0.7 * top.get_ylim()[1],
             f"Labels shuffled {len(test.replicates):,} times;\n"
-            f"{test.n_extreme:,} as or more extreme;\n{p_text}",
+            f"{test.n_extreme:,} with |T*| {GEQ} {abs(test.observed):.1f};\n{p_text}",
             ha="left",
             va="top",
             fontsize=8,
@@ -733,19 +770,20 @@ def plot_sensitivity(
 ) -> Figure:
     """Draw result R6: sensitivity rows beside the primary estimates.
 
-    Left: the lead statistic (median, or mean where the plan's lumpiness
-    rule applies) for the primary analysis and rows B to D, against the
-    threshold bands. Right: the tier contrast T and row A.
+    Top: median change for the primary analysis and rows B to D, against
+    the threshold bands (rows B cover one year, the others six). Bottom:
+    the tier contrast T and row A.
     """
     # Short row labels; the caption carries each row's description.
-    left_labels = [f"Primary, n={primary.n:,}"]
-    left_results = [primary]
+    top_labels = [f"Primary, n={primary.n:,}"]
+    top_results = [primary]
     for row in rows:
-        left_labels.append(f"{row.row}, n={row.result.n:,}")
-        left_results.append(row.result)
-    left_labels = [
+        span = ", 1-year change" if row.years == 1 else ""
+        top_labels.append(f"{row.row}, n={row.result.n:,}{span}")
+        top_results.append(row.result)
+    top_labels = [
         label if result.median_leads else f"{label} (mean)"
-        for label, result in zip(left_labels, left_results, strict=True)
+        for label, result in zip(top_labels, top_results, strict=True)
     ]
     right = [
         (f"T, n={contrast.n_high:,} vs {contrast.n_low:,}", contrast),
@@ -755,42 +793,175 @@ def plot_sensitivity(
         ),
     ]
     with theme.activate():
-        figure, (axis_left, axis_right) = plt.subplots(
+        figure, (axis_top, axis_bottom) = plt.subplots(
             2,
             1,
-            figsize=(theme.width_in, 0.5 * (len(left_labels) + len(right)) + 2.4),
-            height_ratios=[len(left_labels), len(right)],
+            figsize=(theme.width_in, 0.5 * (len(top_labels) + len(right)) + 2.4),
+            height_ratios=[len(top_labels), len(right)],
         )
-        _threshold_bands(axis_left, config, theme)
+        _threshold_bands(axis_top, config, theme)
         _dot_interval_rows(
-            axis_left,
-            left_labels,
-            [r.lead.estimate for r in left_results],
-            [r.lead.interval for r in left_results],
+            axis_top,
+            top_labels,
+            [r.lead.estimate for r in top_results],
+            [r.lead.interval for r in top_results],
             theme,
             highlight_first=True,
         )
-        axis_left.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
-        upper = max(r.lead.interval[1] for r in left_results)
-        axis_left.set_xlim(-config.negligible_threshold_min - 2, upper + 14)
-        _band_labels(axis_left, config, theme)
-        axis_left.set_xlabel("Change in OP-18b (minutes)")
-        axis_left.set_title("Change estimate under each sensitivity row", pad=22)
+        axis_top.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
+        upper = max(r.lead.interval[1] for r in top_results)
+        lowest = min(r.lead.interval[0] for r in top_results)
+        axis_top.set_xlim(min(-config.negligible_threshold_min, lowest) - 2, upper + 14)
+        _band_labels(axis_top, config, theme)
+        axis_top.set_xlabel("Change in OP-18b (minutes)")
+        axis_top.set_title("Change estimate under each sensitivity row", pad=22)
 
         _dot_interval_rows(
-            axis_right,
+            axis_bottom,
             [label for label, _ in right],
             [c.interval.estimate for _, c in right],
             [c.interval.interval for _, c in right],
             theme,
             highlight_first=True,
         )
-        axis_right.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
+        axis_bottom.axvline(0, color=theme.baseline, linewidth=1, zorder=1)
         upper_t = max(c.interval.interval[1] for _, c in right)
-        axis_right.set_xlim(-2, upper_t + 14)
-        axis_right.set_xlabel(
+        lowest_t = min(c.interval.interval[0] for _, c in right)
+        axis_bottom.set_xlim(min(0, lowest_t) - 2, upper_t + 14)
+        axis_bottom.set_xlabel(
             f"T = median change, very high {MINUS} low tier (minutes)"
         )
-        axis_right.set_title("Tier contrast", fontsize=theme.font_size)
+        axis_bottom.set_title("Tier contrast", fontsize=theme.font_size)
+        figure.tight_layout()
+    return figure
+
+
+def plot_mae_differences(differences: pd.DataFrame, theme: Theme) -> Figure:
+    """Draw result R7: paired MAE differences between models with 95% intervals.
+
+    ``differences`` has columns ``comparison``, ``difference (min)``,
+    ``lower`` and ``upper`` (from ``predict.state_bootstrap_mae_differences``).
+    A positive difference means the second model in the label has the
+    smaller error.
+    """
+    labels = differences["comparison"].tolist()
+    estimates = differences["difference (min)"].tolist()
+    intervals = list(
+        zip(differences["lower"].tolist(), differences["upper"].tolist(), strict=True)
+    )
+    with theme.activate():
+        figure, axis = plt.subplots(figsize=(theme.width_in, 0.55 * len(labels) + 1.5))
+        _dot_interval_rows(
+            axis, labels, estimates, intervals, theme, highlight_first=False
+        )
+        axis.axvline(0, color=theme.ink_secondary, linewidth=1, zorder=1)
+        low = min(lo for lo, _ in intervals)
+        high = max(hi for _, hi in intervals)
+        span = max(high, 0) - min(low, 0)
+        axis.set_xlim(min(low, 0) - 0.15 * span, max(high, 0) + 0.6 * span)
+        axis.set_xlabel(
+            "Difference in out-of-fold mean absolute error (minutes); "
+            "positive = second model better"
+        )
+        axis.set_title("Does a model beat the simpler one before it?", pad=8)
+    return figure
+
+
+def plot_persistence(
+    frame: pd.DataFrame,
+    intercept: float,
+    slope: float,
+    theme: Theme,
+    *,
+    n_groups: int = 5,
+) -> Figure:
+    """Draw result R8: persistence, and each 2019 quintile's pull toward the middle.
+
+    Left: 2025 against 2019 for every hospital, with the fitted M1 line and
+    the 45-degree line. Right: hospitals grouped by 2019 quintile; each line
+    joins the group's mean in 2019 to its mean in 2025. Lines that converge
+    show regression toward the middle; parallel lines would show none.
+    """
+    x = frame["op18b_2019_min"].to_numpy(dtype=np.float64)
+    y = frame["op18b_2025_min"].to_numpy(dtype=np.float64)
+    upper = float(np.percentile(np.concatenate([x, y]), 99.5))
+    upper = 50 * np.ceil(upper / 50)
+    lower = 50 * np.floor(min(x.min(), y.min()) / 50)
+    quintile = pd.qcut(x, n_groups, labels=False)
+    means = (
+        pd.DataFrame({"q": quintile, "x": x, "y": y}).groupby("q")[["x", "y"]].mean()
+    )
+    with theme.activate():
+        figure, (left, right) = plt.subplots(
+            1, 2, figsize=(theme.width_in, 3.6), width_ratios=[1.15, 1]
+        )
+        inside = (x <= upper) & (y <= upper)
+        left.scatter(
+            x[inside], y[inside], s=4, color=theme.blue, alpha=0.35, linewidths=0
+        )
+        line_x = np.array([lower, upper])
+        left.plot(
+            line_x,
+            line_x,
+            color=theme.ink_secondary,
+            linewidth=1,
+            linestyle=(0, (4, 3)),
+        )
+        left.plot(line_x, intercept + slope * line_x, color=theme.orange, linewidth=2)
+        left.annotate(
+            f"M1: 2025 = {intercept:.1f} + {slope:.2f} {TIMES} 2019",
+            xy=(0.03, 0.95),
+            xycoords="axes fraction",
+            va="top",
+            fontsize=8.5,
+            color=theme.ink,
+        )
+        left.annotate(
+            "dashed: no change",
+            xy=(0.97, 0.05),
+            xycoords="axes fraction",
+            ha="right",
+            fontsize=8,
+            color=theme.ink_secondary,
+        )
+        left.set_xlim(lower, upper)
+        left.set_ylim(lower, upper)
+        left.set_aspect("equal")
+        left.set_xlabel("2019 OP-18b (minutes)")
+        left.set_ylabel("2025 OP-18b (minutes)")
+        left.set_title("Persistence", fontsize=theme.font_size)
+        if (~inside).any():
+            left.annotate(
+                f"{int((~inside).sum())} beyond {upper:.0f} min not shown",
+                xy=(0.97, 0.12),
+                xycoords="axes fraction",
+                ha="right",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+
+        for position, (_, row) in enumerate(means.iterrows(), start=1):
+            right.plot(
+                [0, 1],
+                [row["x"], row["y"]],
+                color=theme.blue,
+                linewidth=1.8,
+                marker="o",
+                markersize=4,
+            )
+            right.annotate(
+                f"Q{position}: {signed(row['y'] - row['x'], 1)}",
+                xy=(1, row["y"]),
+                xytext=(6, 0),
+                textcoords="offset points",
+                va="center",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+        right.set_xticks([0, 1], ["2019", "2025"])
+        right.set_xlim(-0.15, 1.45)
+        right.set_ylabel("Mean OP-18b (minutes)")
+        right.grid(axis="x", visible=False)
+        right.set_title("By 2019 quintile: mean change", fontsize=theme.font_size)
         figure.tight_layout()
     return figure

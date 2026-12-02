@@ -181,7 +181,11 @@ def test_interval_text_uses_signed_one_decimal_values() -> None:
 
 
 def test_change_by_tier_draws_one_row_per_group(tmp_path: Path) -> None:
-    groups = tier_subgroups(_matched_for_inference(), SMALL)
+    groups = tier_subgroups(
+        _matched_for_inference(),
+        SMALL,
+        primary_analysis(_matched_for_inference(), SMALL),
+    )
     figure = plot_change_by_tier(groups, SMALL, THEME)
     labels = [t.get_text() for t in figure.axes[0].get_yticklabels()]
     assert labels[0].startswith("all matched") and len(labels) == 5
