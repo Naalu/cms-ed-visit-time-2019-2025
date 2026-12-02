@@ -1,0 +1,419 @@
+"""Static figures for the report (matplotlib).
+
+Every figure function takes data and a :class:`Theme`, draws one figure,
+and returns the ``Figure``. The report saves it with :func:`save_figure`
+and Quarto displays it. Results that are drawn come from the same result
+objects the tables use, so a number is computed once and shown many times.
+
+Colour choices follow a validated reference palette (checked with the
+dataviz skill's validator: categorical blue/orange pass CVD and
+normal-vision separation; the four-step blue ramp for the ordered volume
+tiers passes the ordinal checks). Orange is below 3:1 contrast on white, so
+anything drawn in orange also carries a text label. Identity is never
+carried by colour alone: tiers are separate panels, and reference lines are
+labelled directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+
+from src.config import AnalysisConfig
+from src.describe import MINUS
+
+
+@dataclass(frozen=True)
+class Theme:
+    """Colours, sizes and typography shared by every static and animated figure."""
+
+    surface: str = "#ffffff"
+    ink: str = "#191919"
+    ink_secondary: str = "#666666"
+    grid: str = "#e7e7e7"
+    baseline: str = "#c2c2c2"
+    blue: str = "#257de0"
+    """Categorical slot 1: the data."""
+    orange: str = "#f47230"
+    """Categorical slot 2: the estimate or highlight (always text-labelled)."""
+    blue_light: str = "#cce3fd"
+    """Sequential step 100: fills that should recede (bands, ranges)."""
+    neutral_band: str = "#efefef"
+    """Neutral fill for the 'negligible' band (no hue: it is not a series)."""
+    tier_ramp: tuple[str, ...] = ("#84b9f3", "#338ced", "#1b64be", "#0e3d7e")
+    """Ordinal ramp for low, medium, high, very high (light to dark)."""
+    font_size: float = 10.0
+    width_in: float = 7.5
+    dpi: int = 150
+
+    def rc_params(self) -> dict[Any, Any]:
+        """Matplotlib settings implementing the theme.
+
+        Typed ``dict[Any, Any]`` because matplotlib's stubs key ``rc_context``
+        on a Literal of every rc name; the keys below are all valid names.
+        """
+        params: dict[Any, Any] = {
+            "figure.facecolor": self.surface,
+            "axes.facecolor": self.surface,
+            "savefig.facecolor": self.surface,
+            "axes.edgecolor": self.baseline,
+            "axes.labelcolor": self.ink_secondary,
+            "axes.titlecolor": self.ink,
+            "axes.titlesize": self.font_size + 1,
+            "axes.titleweight": "bold",
+            "axes.titlelocation": "left",
+            "axes.labelsize": self.font_size,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "axes.axisbelow": True,
+            "grid.color": self.grid,
+            "grid.linewidth": 0.8,
+            "xtick.color": self.ink_secondary,
+            "ytick.color": self.ink_secondary,
+            "xtick.labelsize": self.font_size - 1,
+            "ytick.labelsize": self.font_size - 1,
+            "font.size": self.font_size,
+            "legend.frameon": False,
+            "legend.fontsize": self.font_size - 1,
+            "figure.dpi": self.dpi,
+            "savefig.dpi": self.dpi,
+            "savefig.bbox": "tight",
+        }
+        return params
+
+    @contextmanager
+    def activate(self) -> Iterator[None]:
+        """Apply the theme inside a ``with`` block only (no global side effects)."""
+        with mpl.rc_context(self.rc_params()):
+            yield
+
+
+def save_figure(figure: Figure, path: Path) -> Path:
+    """Save ``figure`` as PNG and return the path.
+
+    Saving usually happens after ``Theme.activate`` has exited, so the
+    bounding-box setting is passed explicitly here instead of relying on
+    rc settings; the resolution comes from the figure, which was created
+    inside the theme.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(path, bbox_inches="tight", pad_inches=0.12, dpi="figure")
+    return path
+
+
+def _label_vline(
+    axis: Axes,
+    x: float,
+    text: str,
+    line_color: str,
+    theme: Theme,
+    *,
+    y: float = 0.97,
+) -> None:
+    """Draw a vertical reference line with a direct label near the top.
+
+    The label is set in the theme's ink, not the line colour: text wears
+    text colours (and orange text would fail contrast on white).
+    """
+    axis.axvline(x, color=line_color, linewidth=1.8, zorder=3)
+    axis.annotate(
+        text,
+        xy=(x, y),
+        xycoords=("data", "axes fraction"),
+        xytext=(4, 0),
+        textcoords="offset points",
+        ha="left",
+        va="top",
+        color=theme.ink,
+        fontsize=9,
+        fontweight="bold",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Process figures
+# ---------------------------------------------------------------------------
+
+
+def plot_attrition_funnel(steps: Sequence[tuple[str, int]], theme: Theme) -> Figure:
+    """Draw process figure P2: hospitals remaining at each selection step.
+
+    Parameters
+    ----------
+    steps
+        Ordered ``(label, count)`` pairs, from the widest set to the matched pairs.
+    """
+    labels = [label for label, _ in steps]
+    counts = np.array([count for _, count in steps], dtype=float)
+    with theme.activate():
+        figure, axis = plt.subplots(figsize=(theme.width_in, 0.55 * len(steps) + 0.9))
+        y = np.arange(len(steps))[::-1]
+        axis.barh(y, counts, height=0.62, color=theme.blue, zorder=2)
+        for yi, count in zip(y, counts, strict=True):
+            share = count / counts[0]
+            axis.text(
+                count + counts[0] * 0.01,
+                yi,
+                f"{count:,.0f}  ({share:.0%})",
+                va="center",
+                color=theme.ink,
+                fontsize=9,
+            )
+        axis.set_yticks(y, labels)
+        axis.set_xlim(0, counts[0] * 1.22)
+        axis.set_xlabel("Hospitals")
+        axis.xaxis.set_major_formatter(mpl.ticker.StrMethodFormatter("{x:,.0f}"))
+        axis.grid(axis="y", visible=False)
+        axis.tick_params(axis="y", length=0)
+        axis.set_title("From every listed hospital to matched pairs")
+    return figure
+
+
+def plot_estimand_schematic(theme: Theme) -> Figure:
+    """Draw process figure P3: what d_i and median(d) mean, on made-up values.
+
+    Seven made-up hospitals are drawn as 2019-to-2025 slopes; each slope's
+    change d_i is labelled, and the median of the d_i is marked. Using
+    illustrative values keeps the schematic about the definition, with no
+    risk of identifying a real hospital.
+    """
+    # Chosen so no two lines cross or have overlapping end labels.
+    before = np.array([90, 115, 140, 165, 190, 215, 240], dtype=float)
+    change = np.array([-10, 5, 15, 20, 30, 45, 60], dtype=float)
+    after = before + change
+    median_change = float(np.median(change))
+    with theme.activate():
+        figure, (left, right) = plt.subplots(
+            1, 2, figsize=(theme.width_in, 3.2), width_ratios=[1.3, 1]
+        )
+        for b, a, d in zip(before, after, change, strict=True):
+            left.plot(
+                [0, 1],
+                [b, a],
+                color=theme.blue,
+                linewidth=1.6,
+                marker="o",
+                markersize=4,
+            )
+            left.annotate(
+                f"{d:+.0f}",
+                xy=(1, a),
+                xytext=(6, 0),
+                textcoords="offset points",
+                va="center",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+        left.set_xticks([0, 1], ["2019", "2025"])
+        left.set_xlim(-0.15, 1.3)
+        left.set_ylabel("OP-18b (minutes)")
+        left.set_title(f"Each hospital: $d_i$ = 2025 {MINUS} 2019")
+        left.grid(axis="x", visible=False)
+
+        right.hlines(
+            np.arange(len(change)),
+            0,
+            np.sort(change),
+            color=theme.blue_light,
+            linewidth=6,
+        )
+        right.plot(
+            np.sort(change), np.arange(len(change)), "o", color=theme.blue, markersize=5
+        )
+        right.axvline(0, color=theme.baseline, linewidth=1)
+        _label_vline(
+            right,
+            median_change,
+            f"median d = {median_change:+.0f}",
+            theme.orange,
+            theme,
+        )
+        right.set_yticks([])
+        right.set_xlabel("$d_i$ (minutes), sorted")
+        right.set_title("The estimand: median of the $d_i$")
+        right.grid(axis="y", visible=False)
+        figure.tight_layout()
+    return figure
+
+
+# ---------------------------------------------------------------------------
+# Result figures
+# ---------------------------------------------------------------------------
+
+
+def _threshold_bands(axis: Axes, config: AnalysisConfig, theme: Theme) -> None:
+    """Shade the negligible band and draw the operational-benchmark lines."""
+    neg, op = config.negligible_threshold_min, config.operational_threshold_min
+    axis.axvspan(-neg, neg, color=theme.neutral_band, zorder=0, linewidth=0)
+    for x in (-op, op):
+        axis.axvline(
+            x, color=theme.ink_secondary, linewidth=0.9, linestyle=(0, (4, 3)), zorder=1
+        )
+
+
+def plot_change_histogram(
+    change_min: pd.Series, config: AnalysisConfig, theme: Theme
+) -> Figure:
+    """Draw result R1 (exploratory plot 1): the distribution of the d_i.
+
+    Bins are 5 minutes wide, starting on a multiple of 5 so that zero is a
+    bin edge. The few changes beyond the plotted range are counted in a
+    note instead of stretching the axis.
+    """
+    values = change_min.dropna().to_numpy(dtype=float)
+    low, high = np.percentile(values, [0.5, 99.5])
+    low, high = 5 * np.floor(low / 5), 5 * np.ceil(high / 5)
+    shown = values[(values >= low) & (values <= high)]
+    n_outside = len(values) - len(shown)
+    median_change = float(np.median(values))
+    with theme.activate():
+        figure, axis = plt.subplots(figsize=(theme.width_in, 3.6))
+        _threshold_bands(axis, config, theme)
+        axis.hist(
+            shown,
+            bins=np.arange(low, high + 5, 5).tolist(),
+            color=theme.blue,
+            edgecolor=theme.surface,
+            linewidth=0.8,
+            zorder=2,
+        )
+        axis.axvline(0, color=theme.ink, linewidth=1, zorder=3)
+        _label_vline(
+            axis, median_change, f"median {median_change:+.1f} min", theme.orange, theme
+        )
+        neg, op = config.negligible_threshold_min, config.operational_threshold_min
+        # Short labels just above the plotting area (they cannot collide with
+        # bars or with the median label); the subtitle explains them.
+        for x, text in ((-op, f"{MINUS}{op:g}"), (0.0, f"±{neg:g}"), (op, f"+{op:g}")):
+            axis.annotate(
+                text,
+                xy=(x, 1.0),
+                xycoords=("data", "axes fraction"),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+        axis.text(
+            0,
+            1.13,
+            f"Grey band: ±{neg:g} min (negligible). Dashed lines: ±{op:g} min "
+            "(operational benchmark).",
+            transform=axis.transAxes,
+            fontsize=8.5,
+            color=theme.ink_secondary,
+        )
+        axis.set_xlabel(f"Change in OP-18b, 2025 {MINUS} 2019 (minutes)")
+        axis.set_ylabel("Hospitals")
+        axis.set_title(
+            f"Change in treated-and-released ED time, {len(values):,} hospitals",
+            pad=34,  # room for the subtitle and threshold labels above the plot
+        )
+        if n_outside:
+            axis.text(
+                1,
+                -0.24,
+                f"{n_outside} hospitals outside "
+                f"{low:+.0f} to {high:+.0f} min not shown",
+                transform=axis.transAxes,
+                ha="right",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+    return figure
+
+
+def plot_paired_scatter(
+    matched: pd.DataFrame, config: AnalysisConfig, theme: Theme
+) -> Figure:
+    """Draw result R2 (exploratory plot 2): 2019 vs 2025, one panel per tier.
+
+    Points above the dashed 45-degree line got slower. Panels separate the
+    tiers, so identity never depends on colour. Axes are
+    shared and clipped at the 99.5th percentile; the clipped count is noted.
+    """
+    tiers = list(config.tier_levels)
+    upper = float(
+        np.nanpercentile(
+            matched[["op18b_2019_min", "op18b_2025_min"]].to_numpy(dtype=float), 99.5
+        )
+    )
+    upper = 50 * np.ceil(upper / 50)
+    lower = 50 * np.floor(
+        float(np.nanmin(matched[["op18b_2019_min", "op18b_2025_min"]].to_numpy())) / 50
+    )
+    with theme.activate():
+        figure, axes = plt.subplots(
+            1, len(tiers), figsize=(theme.width_in, 2.6), sharex=True, sharey=True
+        )
+        n_clipped = 0
+        # One colour for every panel: the panels already identify the tier,
+        # so a tier colour would add a second, redundant encoding.
+        for axis, tier in zip(axes, tiers, strict=True):
+            subset = matched.loc[matched["tier_2018"].eq(tier)]
+            x = subset["op18b_2019_min"].to_numpy(dtype=float)
+            y = subset["op18b_2025_min"].to_numpy(dtype=float)
+            inside = (x <= upper) & (y <= upper)
+            n_clipped += int((~inside).sum())
+            axis.scatter(
+                x[inside],
+                y[inside],
+                s=5,
+                color=theme.blue,
+                alpha=0.5,
+                linewidths=0,
+                zorder=2,
+            )
+            axis.plot(
+                [lower, upper],
+                [lower, upper],
+                color=theme.ink_secondary,
+                linewidth=1,
+                linestyle=(0, (4, 3)),
+                zorder=3,
+            )
+            axis.set_title(f"{tier} (n={len(subset):,})", fontsize=theme.font_size - 1)
+            axis.set_xlim(lower, upper)
+            axis.set_ylim(lower, upper)
+            axis.set_aspect("equal")
+        axes[0].set_ylabel("2025 (minutes)")
+        figure.supxlabel(
+            "2019 OP-18b (minutes)", fontsize=theme.font_size, color=theme.ink_secondary
+        )
+        figure.suptitle(
+            "Each dot is a hospital; above the dashed line = slower in 2025",
+            x=0.01,
+            ha="left",
+            fontsize=theme.font_size + 1,
+            fontweight="bold",
+        )
+        figure.tight_layout()
+        n_no_tier = int((~matched["tier_2018"].isin(tiers)).sum())
+        notes = []
+        if n_clipped:
+            notes.append(f"{n_clipped} beyond {upper:.0f} min")
+        if n_no_tier:
+            notes.append(f"{n_no_tier} without a 2018 volume tier")
+        if notes:
+            figure.text(
+                0.99,
+                -0.03,
+                "Not shown: " + "; ".join(notes) + ".",
+                ha="right",
+                fontsize=8,
+                color=theme.ink_secondary,
+            )
+    return figure
