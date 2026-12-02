@@ -484,6 +484,34 @@ def year_summary(matched: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def change_bands(change_min: pd.Series, config: AnalysisConfig) -> pd.DataFrame:
+    """Count hospitals by where their own change falls relative to the thresholds.
+
+    Bands (minutes): faster by more than the operational benchmark;
+    faster by more than the negligible threshold; negligible (within
+    plus or minus the negligible threshold, inclusive); slower by more
+    than negligible but less than the benchmark; slower by at least the
+    benchmark. Every hospital falls in exactly one band.
+    """
+    neg, op = config.negligible_threshold_min, config.operational_threshold_min
+    d = change_min.dropna()
+    bands = [
+        (f"faster by more than {op:g}", d < -op),
+        (f"faster by more than {neg:g}, up to {op:g}", (d >= -op) & (d < -neg)),
+        (f"within ±{neg:g} (negligible)", d.abs() <= neg),
+        (f"slower by more than {neg:g}, less than {op:g}", (d > neg) & (d < op)),
+        (f"slower by {op:g} or more", d >= op),
+    ]
+    table = pd.DataFrame(
+        {
+            "change (minutes)": [label for label, _ in bands],
+            "hospitals": [int(mask.sum()) for _, mask in bands],
+        }
+    )
+    table["share"] = table["hospitals"] / len(d)
+    return table
+
+
 def tier_summary(matched: pd.DataFrame, config: AnalysisConfig) -> pd.DataFrame:
     """Median change and median abstraction sample size by 2018 volume tier."""
     order = [*config.tier_levels, "not available", "missing"]

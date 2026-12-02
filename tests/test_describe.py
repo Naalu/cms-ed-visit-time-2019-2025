@@ -12,6 +12,7 @@ from src.describe import (
     MATCHED_LABEL,
     NEVER_LABEL,
     attrition_summary,
+    change_bands,
     codes_in,
     count_type_changes,
     display_table,
@@ -293,6 +294,16 @@ def test_year_summary_uses_matched_rows() -> None:
     assert summary.iloc[2]["median"] == 20.0  # changes are 30 and 10
     assert summary.iloc[2]["mean"] == 20.0
     assert summary["n"].tolist() == [2, 2, 2]
+
+
+def test_change_bands_partition_hospitals_at_the_thresholds() -> None:
+    # Boundaries: -15 is "faster up to 15"; -5 and +5 are negligible;
+    # +15 is "slower by 15 or more".
+    change = pd.Series([-20.0, -15.0, -5.0, 0.0, 5.0, 5.5, 14.5, 15.0, None])
+    table = change_bands(change, CONFIG)
+    assert table["hospitals"].tolist() == [1, 1, 3, 2, 1]
+    assert table["hospitals"].sum() == 8
+    assert table["share"].sum() == pytest.approx(1.0)
 
 
 def test_tier_summary_orders_tiers_and_labels_missing() -> None:
