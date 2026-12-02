@@ -15,6 +15,7 @@ from src.resample import (
     batch_summary,
     bootstrap,
     bootstrap_difference,
+    bootstrap_rows,
     cluster_bootstrap_median,
     mean_of_rows,
     median_of_rows,
@@ -22,6 +23,7 @@ from src.resample import (
     percentile_interval,
     permutation_test,
     plugin_se_of_mean,
+    result_from_replicates,
     task_rng,
 )
 
@@ -310,3 +312,71 @@ def test_cluster_bootstrap_with_singleton_clusters_is_the_ordinary_bootstrap() -
     )["m"]
     # Same draws: each draw picks 30 of 30 singletons with replacement.
     assert np.allclose(np.sort(clustered.replicates), np.sort(ordinary.replicates))
+
+
+def test_bootstrap_rows_with_one_column_matches_bootstrap() -> None:
+    values = np.arange(1.0, 41.0) ** 1.5
+    one = bootstrap(
+        values,
+        {"median": median_of_rows},
+        n_bootstrap=200,
+        rng=task_rng(0, "rows"),
+        n_batches=4,
+    )["median"]
+    rows = bootstrap_rows(
+        values[:, np.newaxis],
+        {"median": lambda x: np.median(x[:, :, 0], axis=1)},
+        n_bootstrap=200,
+        rng=task_rng(0, "rows"),
+        n_batches=4,
+    )["median"]
+    assert rows.estimate == one.estimate
+    np.testing.assert_array_equal(rows.replicates, one.replicates)
+
+
+def test_bootstrap_rows_keeps_each_unit_whole() -> None:
+    # Column 1 is always column 0 + 7, so in every resample the medians
+    # differ by exactly 7: rows were never split.
+    first = np.arange(30.0)
+    values = np.column_stack([first, first + 7])
+    result = bootstrap_rows(
+        values,
+        {
+            "gap": lambda x: (
+                np.median(x[:, :, 1], axis=1) - np.median(x[:, :, 0], axis=1)
+            )
+        },
+        n_bootstrap=100,
+        rng=task_rng(0, "whole"),
+        n_batches=2,
+    )["gap"]
+    assert set(result.replicates) == {7.0}
+
+
+def test_bootstrap_rows_rejects_missing_values_and_1d_input() -> None:
+    def stat(x: np.ndarray) -> np.ndarray:
+        return x[:, :, 0].mean(axis=1)
+
+    with pytest.raises(ValueError):
+        bootstrap_rows(np.array([[1.0], [np.nan]]), {"s": stat}, n_bootstrap=10,
+                       rng=task_rng(0, "x"), n_batches=2)  # fmt: skip
+    with pytest.raises(ValueError):
+        bootstrap_rows(np.arange(5.0), {"s": stat}, n_bootstrap=10,
+                       rng=task_rng(0, "x"), n_batches=2)  # fmt: skip
+
+
+def test_result_from_replicates_matches_bootstrap_summary() -> None:
+    values = np.arange(1.0, 21.0)
+    direct = bootstrap(
+        values, {"mean": mean_of_rows}, n_bootstrap=100, rng=task_rng(1, "r"),
+        n_batches=5,
+    )["mean"]  # fmt: skip
+    again = result_from_replicates(
+        "mean", direct.estimate, direct.replicates, level=0.95, n_batches=5
+    )
+    assert again.interval == direct.interval
+    assert again.monte_carlo.se_mcse == direct.monte_carlo.se_mcse
+    with pytest.raises(ValueError):
+        result_from_replicates(
+            "bad", 0.0, np.array([1.0, np.nan]), level=0.95, n_batches=2
+        )

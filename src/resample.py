@@ -289,6 +289,81 @@ def bootstrap(
     }
 
 
+def result_from_replicates(
+    name: str,
+    estimate: float,
+    replicates: FloatArray,
+    *,
+    level: float,
+    n_batches: int,
+) -> BootstrapResult:
+    """Summarize replicates computed elsewhere, e.g. a ratio of two statistics.
+
+    The replicates must be in draw order, so the batch summary splits them
+    into the same consecutive batches as the statistics they came from.
+    """
+    replicates = np.asarray(replicates, dtype=np.float64)
+    if np.isnan(replicates).any():
+        raise ValueError(f"{name}: replicates must not be missing")
+    return _make_result(name, estimate, replicates, level, n_batches)
+
+
+RowStatistic = Callable[[FloatArray], FloatArray]
+"""Maps an (r, n, k) array (r resamples of n units, k values each) to (r,)."""
+
+
+def bootstrap_rows(
+    values: FloatArray,
+    statistics: Mapping[str, RowStatistic],
+    *,
+    n_bootstrap: int,
+    rng: np.random.Generator,
+    level: float = 0.95,
+    n_batches: int = 10,
+) -> dict[str, BootstrapResult]:
+    """Bootstrap units that carry several values each, keeping each unit whole.
+
+    Like ``bootstrap``, but ``values`` has one row per unit (a hospital) and
+    one column per measurement (a year). A resample draws whole rows, so a
+    hospital's years always move together, and every statistic is computed
+    on the same resamples. With one column it makes exactly the draws
+    ``bootstrap`` makes from the same generator.
+
+    Parameters
+    ----------
+    values
+        Array of shape (n, k) with no missing values.
+    statistics
+        Named vectorized statistics (see ``RowStatistic``).
+    n_bootstrap, rng, level, n_batches
+        As in ``bootstrap``.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    if values.ndim != 2 or len(values) < 2 or np.isnan(values).any():
+        raise ValueError("values must be an (n, k) array, n >= 2, with no missing")
+    if n_bootstrap % n_batches != 0:
+        raise ValueError("n_bootstrap must be a multiple of n_batches")
+    n = len(values)
+    batch_size = n_bootstrap // n_batches
+    replicates = {name: np.empty(n_bootstrap) for name in statistics}
+    for batch in range(n_batches):
+        rows = rng.integers(0, n, size=(batch_size, n))
+        resamples = values[rows]
+        block = slice(batch * batch_size, (batch + 1) * batch_size)
+        for name, statistic in statistics.items():
+            replicates[name][block] = statistic(resamples)
+    return {
+        name: _make_result(
+            name,
+            float(statistic(values[np.newaxis, :, :])[0]),
+            replicates[name],
+            level,
+            n_batches,
+        )
+        for name, statistic in statistics.items()
+    }
+
+
 def bootstrap_difference(
     group_a: FloatArray,
     group_b: FloatArray,
