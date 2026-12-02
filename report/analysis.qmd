@@ -41,7 +41,17 @@ from src.inference import (
     tier_contrast,
     tier_subgroups,
 )
-from src.resample import order_statistic_interval
+from src.predict import (
+    add_prediction_features,
+    cross_validate,
+    grouped_folds,
+    model_specs,
+    prediction_band,
+    random_folds,
+    state_bootstrap_mae_differences,
+    state_bootstrap_slope,
+)
+from src.resample import order_statistic_interval, task_rng
 from src.plots import (
     Theme,
     interval_text,
@@ -50,7 +60,9 @@ from src.plots import (
     plot_change_by_tier,
     plot_change_histogram,
     plot_estimand_schematic,
+    plot_mae_differences,
     plot_paired_scatter,
+    plot_persistence,
     plot_permutation_and_bootstrap,
     plot_sensitivity,
     save_figure,
@@ -882,9 +894,105 @@ Markdown(
 | Pre-specified thresholds (5 and 15 minutes) | Statistical significance alone | With 3,787 hospitals almost any change is "significant"; the question is whether it matters operationally | The 15-minute benchmark is a judgment, grounded in the plan's citations |
 | One pre-specified contrast, other comparisons as intervals only | Test every subgroup | Avoids a garden of forking paths; tier rows in @fig-change-by-tier are exploratory | Interesting subgroup differences are not tested |
 
-# Secondary analysis (not the graded method)
+# Secondary analysis (not the graded method) {#sec-prediction}
 
-*To be completed.*
+This section asks a different question from the rest of the report: how well can a hospital's 2025 value be predicted from its own history, for hospitals in states the model has never seen? It is pre-specified in the plan but is not the graded method, and it makes no causal claim.
+
+```{python}
+#| label: run-prediction
+features = add_prediction_features(matched, config)
+models = model_specs(config)
+state_folds = grouped_folds(features["state"], config.n_cv_folds, task_rng(config.seed, "cv folds"))
+cv = cross_validate(features, models, state_folds)
+cv_random = cross_validate(
+    features, models, random_folds(len(features), config.n_cv_folds, task_rng(config.seed, "cv random folds"))
+)
+model_names = list(models)
+mae_differences = state_bootstrap_mae_differences(
+    cv,
+    features["state"],
+    list(zip(model_names[:-1], model_names[1:], strict=True)),
+    n_bootstrap=config.n_bootstrap,
+    rng=task_rng(config.seed, "cv state bootstrap"),
+    level=config.ci_level,
+)
+slope, slope_interval = state_bootstrap_slope(
+    features,
+    features["state"],
+    n_bootstrap=config.n_bootstrap,
+    rng=task_rng(config.seed, "slope bootstrap"),
+    level=config.ci_level,
+)
+m1 = models["M1 persistence"]().fit(features)
+m2 = models["M2 history and context"]().fit(features)
+band_low, band_high = prediction_band(cv, "M1 persistence", config.prediction_interval_level)
+with_2018 = matched.dropna(subset=["op18b_2018_min"])
+reliability = with_2018["op18b_2018_min"].corr(with_2018["op18b_2019_min"])
+```
+
+**Models.** B0 predicts every hospital at the training median (no history). B1 adds the training median change to the hospital's 2019 value (persistence with slope 1). M1 fits $a + b \cdot$ 2019 by least squares. M2 adds the 2018 value (missing values filled with the training mean, plus an indicator), 2018 tier indicators and a critical access indicator. **Evaluation.** Five folds with whole states held out together, so a model is always tested on states it was not fitted to; out-of-fold errors are pooled. Ordinary random folds are run once for comparison.
+
+```{python}
+#| label: tbl-cv
+#| tbl-cap: "Out-of-fold error of each model, in minutes, with states held out (the plan's evaluation) and with random folds (for comparison)."
+cv_table = cv.to_frame().merge(
+    cv_random.to_frame(), on="model", suffixes=(" by state", " random")
+)
+display_table(cv_table)
+```
+
+```{python}
+#| label: fig-mae-differences
+#| fig-cap: "Result R7: each model's out-of-fold mean absolute error minus the next model's, with 95% intervals from resampling states (the same draws for every comparison, fitted predictions held fixed). Positive values mean the second model in the label predicts better."
+#| fig-alt: "Dot-and-interval chart of three differences. B0 minus B1 is about plus 18 minutes. B1 minus M1 is close to zero. M1 minus M2 is about plus 1 minute, with an interval above zero."
+save_figure(plot_mae_differences(mae_differences, theme), config.figures_dir / "r7_mae_differences.png");
+```
+
+```{python}
+#| label: prediction-sentence
+#| echo: false
+diff = mae_differences.set_index("comparison")
+b0_b1, b1_m1, m1_m2 = diff.iloc[0], diff.iloc[1], diff.iloc[2]
+assert b0_b1["lower"] > 10 and b1_m1["lower"] < 0 < b1_m1["upper"] and m1_m2["lower"] > 0
+assert slope_interval[0] < 1 < slope_interval[1]
+Markdown(
+    f"**History is almost everything.** Knowing a hospital's 2019 value cuts the "
+    f"typical error by {b0_b1['difference (min)']:.1f} minutes "
+    f"({b0_b1['lower']:.1f} to {b0_b1['upper']:.1f}). Fitting the slope adds "
+    f"nothing beyond the national shift: B1 and M1 differ by "
+    f"{signed(b1_m1['difference (min)'], 1)} minutes "
+    f"({signed(b1_m1['lower'], 1)} to {signed(b1_m1['upper'], 1)}), because the fitted slope is "
+    f"b = {slope:.2f} ({slope_interval[0]:.2f} to {slope_interval[1]:.2f}, "
+    f"resampling states), close to 1. Hospitals largely kept their relative "
+    f"positions, with little pull toward the middle (@fig-persistence). M2's extra "
+    f"history and context help a little: {m1_m2['difference (min)']:.1f} minutes "
+    f"({m1_m2['lower']:.1f} to {m1_m2['upper']:.1f}). Holding out whole states "
+    f"costs almost nothing against random folds (@tbl-cv), so the models are not "
+    f"leaning on state-level patterns.\n\n"
+    f"**A benchmark, with its uncertainty.** M1 gives a hospital's expected 2025 "
+    f"time as {m1.coef_[0]:.1f} + {m1.coef_[1]:.2f} × its 2019 time. Out of "
+    f"sample, {config.prediction_interval_level:.0%} of hospitals landed between "
+    f"{signed(band_low, 1)} and {signed(band_high, 1)} minutes of that expected "
+    f"value, so the benchmark is a rough guide for one hospital, not a target. "
+    f"It should not be used to rank hospitals.\n\n"
+    f"**Caveats.** The 2019 value is itself a noisy sample of charts, which pulls "
+    f"a fitted slope toward zero; the 2018 to 2019 correlation of "
+    f"{reliability:.2f} suggests the attenuation is small. M2's condition number "
+    f"on centered and scaled columns is {m2.condition_number_:.1f}, low enough "
+    f"that its fit is stable, though its individual coefficients (the 2018 one "
+    f"in particular, biased by the mean fill) are not interpreted."
+)
+```
+
+```{python}
+#| label: fig-persistence
+#| fig-cap: "Result R8: left, each hospital's 2025 value against its 2019 value with the fitted M1 line (orange) and the no-change line (dashed). Right, hospitals grouped by 2019 quintile; each line joins the group's mean in 2019 to its mean in 2025. Lines that converge would show regression toward the middle; these stay nearly parallel."
+#| fig-alt: "Left: a dense cloud of points above the dashed no-change line with an orange fitted line nearly parallel to it, shifted up. Right: five nearly parallel lines rising from 2019 to 2025, each group up by about 13 to 21 minutes."
+save_figure(
+    plot_persistence(features, float(m1.coef_[0]), float(m1.coef_[1]), theme),
+    config.figures_dir / "r8_persistence.png",
+);
+```
 
 # Reproducibility and limitations {#sec-limitations}
 
