@@ -13,6 +13,7 @@ from src.inference import (
     sensitivity_rows,
     threshold_reading,
     tier_contrast,
+    tier_subgroups,
 )
 
 # Small B keeps the tests fast; the population rules do not depend on B.
@@ -104,6 +105,19 @@ def test_sensitivity_rows_use_the_planned_hospitals() -> None:
     assert rows["C"].n == 11
     assert rows["D"].n == 6
     assert rows["D"].median.estimate == pytest.approx(np.median([30, 20, 25, 35, 5, 0]))
+
+
+def test_tier_subgroups_cover_all_and_each_tier() -> None:
+    # The fixture has one medium and one high hospital; add a second of each
+    # so every tier can be bootstrapped.
+    matched = _matched()
+    matched = pd.concat([matched, matched.iloc[[8, 11]]], ignore_index=True)
+    groups = tier_subgroups(matched, CONFIG)
+    assert [g.label for g in groups] == ["all matched", *CONFIG.tier_levels]
+    # all 14 (two without a tier appear only here); low 4; medium 2; high 2;
+    # very high 4.
+    assert [g.result.n for g in groups] == [14, 4, 2, 2, 4]
+    assert groups[1].result.median.estimate == 2.5
 
 
 @pytest.mark.parametrize(

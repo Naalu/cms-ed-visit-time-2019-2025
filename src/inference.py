@@ -251,6 +251,34 @@ def sensitivity_rows(
     ]
 
 
+@dataclass(frozen=True)
+class SubgroupResult:
+    """median(d) and mean(d) for one labelled group of matched hospitals."""
+
+    label: str
+    result: PrimaryResult
+
+
+def tier_subgroups(
+    matched: pd.DataFrame, config: AnalysisConfig
+) -> list[SubgroupResult]:
+    """Bootstrap median(d) for all matched hospitals and for each 2018 tier.
+
+    These intervals are exploratory (ANALYSIS_PLAN.md: comparisons other
+    than the one pre-specified contrast get intervals only, no p-values).
+    Hospitals with no 2018 tier appear only in the "all" row.
+    """
+    groups = [("all matched", matched["change_min"])]
+    groups += [
+        (tier, matched.loc[matched["tier_2018"].eq(tier), "change_min"])
+        for tier in config.tier_levels
+    ]
+    return [
+        SubgroupResult(label, change_bootstrap(change, config, f"subgroup {label}"))
+        for label, change in groups
+    ]
+
+
 def threshold_reading(interval: tuple[float, float], config: AnalysisConfig) -> str:
     """Say where a change interval lies relative to the practical thresholds.
 
