@@ -13,6 +13,7 @@ from src.animate import (
     Schedule,
     bootstrap_draw_counts,
     bootstrap_frames,
+    cv_frames,
     permutation_frames,
     permutation_labels,
     waffle_shape,
@@ -85,3 +86,25 @@ def test_frames_and_gif_files(tmp_path: Path) -> None:
         assert len(image.getpalette() or []) // 3 <= MAX_COLOURS
     with Image.open(still) as image:
         assert image.size == frames[-1].size
+
+
+def test_gif_keeps_a_colour_that_only_early_frames_use(tmp_path: Path) -> None:
+    # The first frame is pure red, the last pure blue: red must survive.
+    frames = [
+        Image.new("RGB", (8, 8), (220, 30, 30)),
+        Image.new("RGB", (8, 8), (30, 30, 220)),
+    ]
+    gif, _ = write_gif(frames, tmp_path / "c.gif", [100, 100])
+    with Image.open(gif) as image:
+        image.seek(0)
+        assert image.convert("RGB").getpixel((0, 0)) == (220, 30, 30)
+
+
+def test_cv_frames_one_per_fold_plus_intro_and_summary() -> None:
+    states = pd.Series(["AZ", "AZ", "NM", "UT", "TX", "CA", "OR", "WA"])
+    folds = np.array([0, 0, 1, 1, 2, 2, 0, 1], dtype=np.int64)
+    predicted = np.linspace(100.0, 200.0, 8)
+    observed = predicted + np.array([5.0, -5, 10, -10, 0, 3, -3, 8])
+    frames = cv_frames(states, folds, predicted, observed, THEME, model_label="M1")
+    assert len(frames) == 3 + 2
+    assert len({frame.size for frame in frames}) == 1

@@ -22,6 +22,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from matplotlib.colors import Colormap, ListedColormap
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
@@ -29,7 +30,7 @@ from PIL import Image
 
 from src.config import AnalysisConfig, DataSourceConfig
 from src.describe import MINUS
-from src.plots import Theme, signed
+from src.plots import Theme, draw_state_tiles, signed
 from src.resample import task_rng
 
 FloatArray = NDArray[np.float64]
@@ -67,11 +68,16 @@ def write_gif(
 ) -> tuple[Path, Path]:
     """Write a palette GIF and a PNG of its final frame; return both paths.
 
-    All frames share one adaptive palette built from the final frame (which
-    contains every colour the animation uses), so colours do not flicker.
+    All frames share one adaptive palette, so colours do not flicker. The
+    palette is built from every frame side by side, because a colour can
+    appear in some frames and not in the last one (A3's current fold).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    palette_source = frames[-1].quantize(
+    width, height = frames[0].size
+    contact_sheet = Image.new("RGB", (width * len(frames), height))
+    for position, frame in enumerate(frames):
+        contact_sheet.paste(frame, (position * width, 0))
+    palette_source = contact_sheet.quantize(
         colors=MAX_COLOURS, method=Image.Quantize.MEDIANCUT
     )
     paletted = [
@@ -338,13 +344,129 @@ def permutation_frames(
     return frames
 
 
+# ---------------------------------------------------------------------------
+# A3: cross-validation in motion
+# ---------------------------------------------------------------------------
+
+
+def cv_frames(
+    states: pd.Series,
+    folds: NDArray[np.int64],
+    predicted: FloatArray,
+    observed: FloatArray,
+    theme: Theme,
+    *,
+    model_label: str,
+) -> list[Image.Image]:
+    """Frames for A3: each fold's states are held out in turn.
+
+    Left: the state tile map, with the current fold's test states dark and
+    states already tested in mid blue. Right: out-of-fold predictions
+    against observed values accumulate, with the current fold's points dark.
+    There is no randomness here: the folds and predictions are the report's.
+    """
+    table = pd.DataFrame(
+        {
+            "state": states.astype(str).to_numpy(),
+            "fold": folds,
+            "predicted": predicted,
+            "observed": observed,
+        }
+    )
+    present = set(table["state"])
+    fold_ids = sorted(table["fold"].unique())
+    limit_low = 50 * np.floor(min(predicted.min(), np.percentile(observed, 0.5)) / 50)
+    limit_high = 50 * np.ceil(
+        np.percentile(np.concatenate([predicted, observed]), 99.5) / 50
+    )
+    frames = []
+    for step in range(len(fold_ids) + 2):
+        # Step 0: nothing tested yet; steps 1..k: fold k-1 tested; last: summary.
+        done = fold_ids[: min(step, len(fold_ids))]
+        current = fold_ids[step - 1] if 1 <= step <= len(fold_ids) else None
+        with theme.activate():
+            figure, (left, right) = plt.subplots(
+                1, 2, figsize=(WIDTH_IN, HEIGHT_IN), width_ratios=[1, 1]
+            )
+            tested = set(table.loc[table["fold"].isin(done), "state"])
+            now = (
+                set(table.loc[table["fold"].eq(current), "state"])
+                if current is not None
+                else set()
+            )
+            draw_state_tiles(left, now, theme, present=present, label_size=4.5)
+            for patch, text in zip(left.patches, left.texts, strict=True):
+                if text.get_text() in tested - now:
+                    patch.set_facecolor(theme.tier_ramp[1])
+                    text.set_color(theme.surface)
+            if step == 0:
+                title = "States are split into 5 folds"
+            elif current is not None:
+                title = f"Fold {current + 1}: these states are held out"
+            else:
+                title = "Every hospital predicted out of sample"
+            left.set_title(title, fontsize=theme.font_size - 0.5)
+
+            if current is None:
+                this = pd.Series(False, index=table.index)
+            else:
+                this = table["fold"].eq(current)
+            earlier = table["fold"].isin(done) & ~this
+            right.scatter(
+                table.loc[earlier, "predicted"],
+                table.loc[earlier, "observed"],
+                s=3,
+                color=theme.tier_ramp[0],
+                linewidths=0,
+            )
+            right.scatter(
+                table.loc[this, "predicted"],
+                table.loc[this, "observed"],
+                s=4,
+                color=theme.tier_ramp[3],
+                linewidths=0,
+            )
+            line = np.array([limit_low, limit_high])
+            right.plot(
+                line,
+                line,
+                color=theme.ink_secondary,
+                linewidth=1,
+                linestyle=(0, (4, 3)),
+            )
+            shown = table["fold"].isin(done)
+            if shown.any():
+                errors = table.loc[shown, "predicted"] - table.loc[shown, "observed"]
+                right.text(
+                    0.03,
+                    0.97,
+                    f"{int(shown.sum()):,} hospitals predicted\n"
+                    f"MAE so far {float(errors.abs().mean()):.1f} min",
+                    transform=right.transAxes,
+                    va="top",
+                    fontsize=8,
+                    color=theme.ink,
+                )
+            right.set_xlim(limit_low, limit_high)
+            right.set_ylim(limit_low, limit_high)
+            right.set_aspect("equal")
+            right.set_xlabel(f"Predicted 2025, {model_label} (min)")
+            right.set_ylabel("Observed 2025 (min)")
+            right.set_title(
+                "Trained without the held-out states", fontsize=theme.font_size - 0.5
+            )
+            figure.tight_layout()
+        frames.append(_frame_to_image(figure))
+    return frames
+
+
 def build_all(
     config: AnalysisConfig,
     source: DataSourceConfig,
     *,
     schedule: Schedule | None = None,
 ) -> list[Path]:
-    """Build A1 and A2 from the committed data; write them to figures/animations."""
+    """Build A1, A2 and A3 from the committed data; write them to figures/animations."""
     from src.clean import build_staged_data  # local import: heavy, and only needed here
 
     schedule = schedule or Schedule()
@@ -372,6 +494,34 @@ def build_all(
     durations[0] = 2_000  # hold on the real labels before shuffling starts
     written += write_gif(
         frames, config.animations_dir / "a2_permutation.gif", durations
+    )
+
+    # A3 replays the report's own folds and out-of-fold predictions.
+    from src.predict import (
+        add_prediction_features,
+        cross_validate,
+        grouped_folds,
+        model_specs,
+    )
+
+    features = add_prediction_features(matched, config)
+    folds = grouped_folds(
+        features["state"], config.n_cv_folds, task_rng(config.seed, "cv folds")
+    )
+    model = "M1 persistence"
+    cv = cross_validate(features, {model: model_specs(config)[model]}, folds)
+    frames = cv_frames(
+        features["state"],
+        folds,
+        cv.predictions[model].to_numpy(dtype=np.float64),
+        cv.target,
+        theme,
+        model_label="M1",
+    )
+    written += write_gif(
+        frames,
+        config.animations_dir / "a3_cross_validation.gif",
+        [1_600] * (len(frames) - 1) + [4_000],
     )
     return written
 
