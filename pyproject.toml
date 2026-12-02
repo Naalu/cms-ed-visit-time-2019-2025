@@ -63,5 +63,5 @@ no_implicit_optional = true
 
 # Strict on the modules whose correctness the conclusions rest on.
 [[tool.mypy.overrides]]
-module = ["src.config", "src.resample", "src.predict"]
+module = ["src.config", "src.resample", "src.inference", "src.predict"]
 strict = true

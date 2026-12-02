@@ -1,0 +1,128 @@
+"""Tests for the plan-specific analyses: who enters each one, and how it is read."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.config import AnalysisConfig
+from src.inference import (
+    change_bootstrap,
+    primary_analysis,
+    sensitivity_rows,
+    threshold_reading,
+    tier_contrast,
+)
+
+# Small B keeps the tests fast; the population rules do not depend on B.
+CONFIG = AnalysisConfig(n_bootstrap=400, n_permutation=400, n_mc_batches=4)
+
+
+def _matched() -> pd.DataFrame:
+    """Twelve matched hospitals with hand-chosen tiers and changes."""
+    table = pd.DataFrame(
+        {
+            "ccn": [f"{i:06d}" for i in range(1, 13)],
+            "tier_2018": [
+                "very high", "very high", "very high", "very high",
+                "low", "low", "low", "low",
+                "medium", "not available", None, "high",
+            ],
+            "is_critical_access": [
+                False, False, False, False,
+                True, True, False, False,
+                False, False, False, False,
+            ],
+            "op18b_2018_min": [
+                100.0, 110, 120, None, 90, 95, 100, 105, 130, 140, 150, 160,
+            ],
+            "op18b_2019_min": [
+                100.0, 110, 120, 130, 90, 95, 100, 105, 130, 140, 150, 160,
+            ],
+            "change_min": [30.0, 20, 25, 35, 5, 0, 10, -5, 15, 12, 8, 18],
+            "has_short_period_footnote": [False] * 11 + [True],
+            "sample_at_least_100": [True] * 6 + [False] * 6,
+        }
+    )  # fmt: skip
+    table["op18b_2025_min"] = table["op18b_2019_min"] + table["change_min"]
+    return table
+
+
+def test_change_bootstrap_refuses_missing_changes() -> None:
+    with pytest.raises(ValueError, match="missing"):
+        change_bootstrap(pd.Series([1.0, None, 3.0]), CONFIG, task="t")
+
+
+def test_primary_analysis_reports_median_and_mean_and_passes_se_check() -> None:
+    result = primary_analysis(_matched(), CONFIG)
+    changes = _matched()["change_min"]
+    assert result.n == 12
+    assert result.median.estimate == changes.median()  # 13.5
+    assert result.mean.estimate == pytest.approx(changes.mean())
+    assert result.median_leads and result.lead is result.median
+
+
+def test_mean_leads_when_bootstrap_medians_are_too_lumpy() -> None:
+    # Ten identical changes: every resampled median is 7, one distinct value.
+    result = change_bootstrap(pd.Series([7.0] * 10), CONFIG, task="lumpy")
+    assert result.median.n_distinct == 1
+    assert not result.median_leads and result.lead is result.mean
+    assert result.se_check_gap == 0.0 and result.se_check_passed
+
+
+def test_tier_contrast_population_and_observed_statistic() -> None:
+    result = tier_contrast(_matched(), CONFIG)
+    # very high: 30, 20, 25, 35 -> median 27.5; low: 5, 0, 10, -5 -> 2.5.
+    assert result.interval.estimate == pytest.approx(25.0)
+    assert result.test.observed == pytest.approx(25.0)
+    # Left out: medium, not available, missing tier, high.
+    assert (result.n_high, result.n_low, result.n_left_out) == (4, 4, 4)
+
+
+def test_row_a_drops_critical_access_hospitals_from_the_contrast() -> None:
+    result = tier_contrast(_matched(), CONFIG, exclude_critical_access=True)
+    # low without the two critical access hospitals: 10, -5 -> 2.5.
+    assert (result.n_high, result.n_low) == (4, 2)
+    assert result.interval.estimate == pytest.approx(27.5 - 2.5)
+    assert "without critical access" in result.interval.name
+
+
+def test_sensitivity_rows_use_the_planned_hospitals() -> None:
+    matched = _matched()
+    # One hospital usable in 2018 and 2019 but not matched (no 2025 score).
+    extra = matched.iloc[[0]].assign(
+        ccn="000099", op18b_2018_min=200.0, op18b_2019_min=230.0, change_min=np.nan
+    )
+    hospitals = pd.concat([matched, extra], ignore_index=True)
+    rows = {row.row: row.result for row in sensitivity_rows(hospitals, matched, CONFIG)}
+    # B (all): 2019 - 2018 is 0 for the 11 matched with a 2018 value, +30 for
+    # the extra hospital.
+    assert rows["B (all)"].n == 12 and rows["B (all)"].median.estimate == 0.0
+    assert rows["B (matched)"].n == 11
+    # C drops the one hospital with footnote 3; D keeps the six with >= 100.
+    assert rows["C"].n == 11
+    assert rows["D"].n == 6
+    assert rows["D"].median.estimate == pytest.approx(np.median([30, 20, 25, 35, 5, 0]))
+
+
+@pytest.mark.parametrize(
+    ("interval", "reading"),
+    [
+        ((-2.0, 4.0), "entirely within the negligible band"),
+        (
+            (14.0, 16.0),
+            "above the negligible band and overlapping the operational benchmark",
+        ),
+        ((6.0, 12.0), "above the negligible band but below the operational benchmark"),
+        ((16.0, 22.0), "entirely above the operational benchmark"),
+        ((3.0, 9.0), "overlapping the negligible band"),
+        (
+            (-9.0, -6.0),
+            "below the negligible band but above minus the operational benchmark",
+        ),
+        ((-30.0, -16.0), "entirely below minus the operational benchmark"),
+    ],
+)
+def test_threshold_reading(interval: tuple[float, float], reading: str) -> None:
+    assert threshold_reading(interval, CONFIG) == reading
