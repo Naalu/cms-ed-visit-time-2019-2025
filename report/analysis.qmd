@@ -125,8 +125,9 @@ tier_medians = matched.groupby("tier_2018")["change_min"].median()
 other_low, other_high = tier_medians[["medium", "high", "very high"]].agg(["min", "max"])
 pre = {row.row: row.result.median for row in sensitivity}["B (all)"]
 relative = matched["relative_change"].median()
-assert reading == "above the negligible band and overlapping the operational benchmark"
+assert reading == "lies above the negligible band and overlaps the operational benchmark"
 assert bands_all[3] + bands_all[4] > 0.5 and low_tier < other_low
+assert threshold_reading(clustered.interval, config) == reading
 Markdown(
     f"**At the {primary.n:,} hospitals that reported CMS measure OP-18b in both "
     f"2019 and 2025, the typical hospital's median emergency-department visit for "
@@ -141,9 +142,11 @@ Markdown(
     f"more than {config.negligible_threshold_min:g} minutes. Low-volume EDs "
     f"changed least (median {low_tier:.1f} minutes, against {other_low:.1f} to "
     f"{other_high:.1f} in the other volume tiers).\n"
-    f"- **Check.** The same pipeline applied to the single year from 2018 to 2019 "
-    f"gives {pre.estimate:.1f} minutes, so year-to-year noise alone does not "
-    f"produce changes this large. "
+    f"- **Checks.** Resampling whole states instead of hospitals widens the "
+    f"interval to {clustered.interval[0]:.1f} to {clustered.interval[1]:.1f} "
+    f"minutes, with the same reading against the thresholds. The same pipeline "
+    f"applied to the single year from 2018 to 2019 gives {pre.estimate:.1f} "
+    f"minutes, so year-to-year noise alone does not produce changes this large. "
     f"Two time points cannot say whether the change came gradually or all at "
     f"once.\n"
     f"- **Limits.** These are hospitals that kept reporting; the data say nothing "
@@ -180,7 +183,7 @@ Two thresholds, fixed in the plan before any change score was computed, say how 
 - **±5 minutes, negligible.** About 4% of the 2018–19 hospital median. There is no established minimal important difference for ED length of stay, so this is a judgment: a change this small is within what a hospital would not notice.
 - **15 minutes, operational benchmark.** The conservative end of the pooled effect of physician-in-triage, a common ED flow intervention, on total ED length of stay for all patients: −21.9 minutes (95% CI −28.4 to −15.4; [Devia Jaramillo et al., *BMC Emergency Medicine* 2025;25:25](https://pmc.ncbi.nlm.nih.gov/articles/PMC11841229/)). It is also within the range of risk-adjusted structural differences in OP-18b between hospitals ([Sun et al., *Annals of Emergency Medicine* 2016;67:509–516](https://pmc.ncbi.nlm.nih.gov/articles/PMC4690810/); for example, +14.4 minutes for teaching hospitals and +21.9 for the highest admission-volume quartile, from 2012 data). A 15-minute change is about what a hospital could expect to win or lose through a deliberate change in how its ED runs.
 
-## What OP-18b measures
+## What OP-18b measures {#sec-measure}
 
 OP-18b is the median time, in minutes, from arrival in the emergency department to departure, for patients who were treated and **discharged** from the ED. It is one of the hospital outpatient measures CMS publishes on Care Compare, so patients, journalists and hospital boards can see each hospital's value. Hospitals abstract a sample of charts each year and submit them, and CMS computes the measure. Admitted patients are outside the measure, and the publicly reported rate leaves out patients transferred to another facility and psychiatric or mental-health patients. OP-18b therefore says nothing directly about boarding, the time admitted patients wait in the ED for an inpatient bed, even though boarding is one of the main ways ED crowding slows everyone else down.
 
@@ -684,12 +687,12 @@ display_table(primary_table, decimals={"bootstrap SE": 2, "MCSE of SE": 3})
 #| label: primary-sentence
 #| echo: false
 # The sentence's interpretation is written for this reading and this rule.
-assert reading == "above the negligible band and overlapping the operational benchmark"
+assert reading == "lies above the negligible band and overlaps the operational benchmark"
 assert primary.median_leads
 Markdown(
     f"**Result.** The median hospital's treated-and-released ED time was "
     f"**{lead.estimate:.1f} minutes longer in 2025 than in 2019 (95% interval "
-    f"{lead.interval[0]:.1f} to {lead.interval[1]:.1f})**. The interval is "
+    f"{lead.interval[0]:.1f} to {lead.interval[1]:.1f})**. The interval "
     f"{reading}: the change is larger than the "
     f"{config.negligible_threshold_min:g}-minute negligible threshold, and the "
     f"data cannot say whether it is above or below the "
@@ -989,6 +992,10 @@ save_figure(plot_mae_differences(mae_differences, theme), config.figures_dir / "
 #| label: prediction-sentence
 #| echo: false
 diff = mae_differences.set_index("comparison")
+cv_m1 = cv_table.set_index("model").loc["M1 persistence"]
+mae_state, mae_random = cv_m1["MAE (min) by state"], cv_m1["MAE (min) random"]
+rmse_state = cv_m1["RMSE (min) by state"]
+assert mae_state - mae_random < 1.0  # "raises ... only"
 corr_19_25 = matched["op18b_2019_min"].corr(matched["op18b_2025_min"])
 sd_ratio = matched["op18b_2025_min"].std() / matched["op18b_2019_min"].std()
 band_q = prediction_band_by_quintile(
@@ -996,14 +1003,13 @@ band_q = prediction_band_by_quintile(
 )
 assert band_q["width (min)"].iloc[-1] > band_q["width (min)"].iloc[0]
 # Largest gap between a decile's mean prediction and its mean observed value.
-worst_decile_gap = {
-    name: float(
-        decile_calibration(cv.predictions[name].to_numpy(dtype=float), cv.target)["gap"]
-        .abs()
-        .max()
-    )
+calibration = {
+    name: decile_calibration(cv.predictions[name].to_numpy(dtype=float), cv.target)
     for name in ("M1 persistence", "M2 history and context")
 }
+worst_decile_gap = {name: float(t["gap"].abs().max()) for name, t in calibration.items()}
+m1_gaps = calibration["M1 persistence"]["gap"]
+over_decile, under_decile = int(m1_gaps.idxmax()) + 1, int(m1_gaps.idxmin()) + 1
 b0_b1, b1_m1, m1_m2 = diff.iloc[0], diff.iloc[1], diff.iloc[2]
 assert b0_b1["lower"] > 10 and b1_m1["lower"] < 0 < b1_m1["upper"] and m1_m2["lower"] > 0
 assert slope_interval[0] < 1 < slope_interval[1]
@@ -1023,8 +1029,11 @@ Markdown(
     f"M2's extra "
     f"history and context help a little: {m1_m2['difference (min)']:.1f} minutes "
     f"({m1_m2['lower']:.1f} to {m1_m2['upper']:.1f}). Holding out whole states "
-    f"costs almost nothing against random folds (@tbl-cv), so the models are not "
-    f"leaning on state-level patterns.\n\n"
+    f"raises M1's error only from {mae_random:.1f} to {mae_state:.1f} minutes "
+    f"(@tbl-cv): differences between states are small next to the scatter "
+    f"between hospitals (RMSE {rmse_state:.1f} minutes). The state-clustered "
+    f"interval in @sec-coverage shows that those state differences still matter "
+    f"for the uncertainty of a national median.\n\n"
     f"**Benchmark.** M1 gives a hospital's expected 2025 "
     f"time as {m1.coef_[0]:.1f} + {m1.coef_[1]:.2f} × its 2019 time. Out of "
     f"sample, {config.prediction_interval_level:.0%} of hospitals landed between "
@@ -1041,10 +1050,13 @@ Markdown(
     f"on centered and scaled columns is {m2.condition_number_:.1f}, low enough "
     f"that its fit is stable, though its individual coefficients (the 2018 one "
     f"in particular, biased by the mean fill) are not interpreted. Across "
-    f"deciles of their predictions, the mean prediction is within "
-    f"{worst_decile_gap['M1 persistence']:.1f} minutes of the mean observed "
-    f"value for M1 and {worst_decile_gap['M2 history and context']:.1f} for M2 "
-    f"(@fig-calibration in the appendix)."
+    f"deciles of their predictions, M1's mean prediction is off by at most "
+    f"{worst_decile_gap['M1 persistence']:.1f} minutes (worst decile) and M2's "
+    f"by at most {worst_decile_gap['M2 history and context']:.1f}. M1 "
+    f"over-predicts most in decile {over_decile} "
+    f"({signed(m1_gaps.max(), 1)} minutes) and under-predicts most in decile "
+    f"{under_decile} ({signed(m1_gaps.min(), 1)}), the same bend as the "
+    f"quintile lines in @fig-persistence (@fig-calibration in the appendix)."
 )
 ```
 
@@ -1100,6 +1112,8 @@ Markdown(
 
 The test suite (`uv run pytest`) checks the statistics against known answers and every data rule against hand-built tables, and GitHub Actions runs it with Ruff and mypy on every push.
 
+Changes made after the analysis plan was tagged (clarifications, additions and corrections) are logged at the end of [`ANALYSIS_PLAN.md`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/main/ANALYSIS_PLAN.md#deviations).
+
 ## Limitations
 
 **What the design can and cannot say**
@@ -1116,7 +1130,7 @@ The test suite (`uv run pytest`) checks the statistics against known answers and
 
 **What the measure covers**
 
-- **Treated-and-released patients only.** Admitted patients, and the boarding that delays them, are outside OP-18b, even though boarding is one of the main ways crowding slows everyone else down.
+- **Treated-and-released patients only.** Admitted patients and boarding are outside OP-18b (@sec-measure).
 - **The measure itself may have shifted.** The exclusions predate 2019, but abstraction guidance and sampling rules change between versions of the CMS specification manual, and a change that moved every hospital at once would look like a real change here.
 - **Each score is a sample.** OP-18b is a median over a sample of abstracted charts. That sampling error is not resampled; it adds noise to each change score.
 
@@ -1130,6 +1144,8 @@ The test suite (`uv run pytest`) checks the statistics against known answers and
 ## How this project was built
 
 I built this project with Claude, Anthropic's AI assistant, used as an agent with file, shell, and web access. Claude carried out much of the hands-on work: researching candidate datasets, drafting the analysis plan, writing code, tests, and figures, and drafting the report text. I set the direction and made the decisions: the scope and question, the practical thresholds, the analysis plan (fixed before any results were computed), and the project's working standards. Claude also ran independent AI reviews of the code and report at several checkpoints, which caught and helped correct several errors. I reviewed all code, documentation, and the report before pushing to GitHub, and I am responsible for the submission. The commits are under my name, and the history was produced over a few long working sessions.
+
+## Additional figures and tables
 
 ```{python}
 #| label: fig-cv-folds
