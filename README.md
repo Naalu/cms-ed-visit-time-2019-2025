@@ -25,7 +25,7 @@ uv sync
 uv run --group render quarto render
 ```
 
-The second line installs Quarto 1.11.9 from PyPI into the project environment (the `render` dependency group, pinned in `uv.lock` with the Jupyter packages it uses), so no separate Quarto install is needed. The render reads only committed files, takes about 30 seconds, and writes `docs/report/analysis.html`, `figures/*.png` and `data/processed/analysis.csv`. Every random step uses seed 20261210 through named streams, so re-rendering reproduces every number, figure and table byte for byte; CI checks the figures and the table on every push. Without uv: `pip install -r requirements.txt`, then `quarto render`.
+The second line installs Quarto 1.11.9 from PyPI into the project environment (the `render` dependency group, pinned in `uv.lock` with the Jupyter packages it uses), so no separate Quarto install is needed. The render reads only committed files, takes about 30 seconds, and writes `docs/report/analysis.html`, `figures/*.png` and `data/processed/analysis.csv`. Every random step uses seed 20261210 through named streams, so re-rendering reproduces every number, table and figure; CI re-renders on every push and checks that the figures match the committed ones pixel for pixel and the analysis table byte for byte. Without uv: `pip install -r requirements.txt`, then `quarto render`.
 
 To run the pipeline and the primary analysis without Quarto (about two seconds; prints the headline and writes `data/processed/analysis.csv`):
 

@@ -1,8 +1,8 @@
 name: CI
 
 # Lint, type-check and test on every push and pull request; then render
-# the report from scratch and check that the figures and the analysis table
-# come out byte-identical to the committed ones.
+# the report from scratch and check that the figures (pixel by pixel) and
+# the analysis table (byte by byte) match the committed ones.
 on:
   push:
   pull_request:
@@ -31,7 +31,7 @@ jobs:
           uv run ruff format --check .
 
       - name: Type-check (mypy)
-        run: uv run mypy src tests
+        run: uv run mypy src tests scripts
 
       - name: Test (pytest)
         run: uv run pytest
@@ -54,5 +54,14 @@ jobs:
       - name: Render the report (Quarto pinned in uv.lock)
         run: uv run --locked --group render quarto render
 
-      - name: Figures and analysis table are reproduced exactly
-        run: git diff --exit-code -- figures data/processed
+      # PNG bytes can differ between machines while the pixels are identical
+      # (compression differs by CPU), so figures are compared pixel by pixel.
+      - name: Figures (pixels) and analysis table (bytes) are reproduced exactly
+        run: uv run --locked python scripts/check_reproduced.py
+
+      - name: Keep this run's figures for inspection if they differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-figures
+          path: figures/
