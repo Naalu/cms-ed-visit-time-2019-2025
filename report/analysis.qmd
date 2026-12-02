@@ -45,6 +45,7 @@ from src.inference import (
 from src.predict import (
     add_prediction_features,
     cross_validate,
+    decile_calibration,
     grouped_folds,
     model_specs,
     prediction_band,
@@ -995,11 +996,14 @@ band_q = prediction_band_by_quintile(
 )
 assert band_q["width (min)"].iloc[-1] > band_q["width (min)"].iloc[0]
 # Largest gap between a decile's mean prediction and its mean observed value.
-worst_decile_gap = {}
-for name in ("M1 persistence", "M2 history and context"):
-    deciles = pd.qcut(cv.predictions[name], 10, labels=False)
-    gaps = (cv.predictions[name] - cv.target).groupby(deciles).mean().abs()
-    worst_decile_gap[name] = float(gaps.max())
+worst_decile_gap = {
+    name: float(
+        decile_calibration(cv.predictions[name].to_numpy(dtype=float), cv.target)["gap"]
+        .abs()
+        .max()
+    )
+    for name in ("M1 persistence", "M2 history and context")
+}
 b0_b1, b1_m1, m1_m2 = diff.iloc[0], diff.iloc[1], diff.iloc[2]
 assert b0_b1["lower"] > 10 and b1_m1["lower"] < 0 < b1_m1["upper"] and m1_m2["lower"] > 0
 assert slope_interval[0] < 1 < slope_interval[1]
