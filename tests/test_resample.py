@@ -63,6 +63,21 @@ def test_batch_summary_matches_hand_computation() -> None:
     assert summary.se_mcse == pytest.approx(abs(se_1 - se_2) / 2)
     assert (summary.lower_matches, summary.upper_matches) == (2, 2)
     assert summary.n_batches == 2 and summary.batch_size == 4
+    # Both batches have the same endpoints, so the endpoint MCSE is zero.
+    assert summary.endpoint_mcse == (0.0, 0.0)
+
+
+def test_endpoint_mcse_is_sd_of_batch_endpoints_over_root_k() -> None:
+    # Batches 0..9 and 10..19 shifted: 90% interval endpoints by hand.
+    first, second = np.arange(10.0), np.arange(10.0) + 4
+    replicates = np.concatenate([first, second])
+    full = percentile_interval(replicates, 0.8)
+    summary = batch_summary(replicates, n_batches=2, level=0.8, full_interval=full)
+    # inverted_cdf at 0.1 and 0.9 of ten values: the 1st and 9th smallest.
+    assert summary.batch_lower.tolist() == [0.0, 4.0]
+    assert summary.batch_upper.tolist() == [8.0, 12.0]
+    # sd of two values 4 apart is 4 / sqrt(2); divided by sqrt(2) gives 2.
+    assert summary.endpoint_mcse == pytest.approx((2.0, 2.0))
 
 
 def test_batch_summary_rejects_uneven_split() -> None:

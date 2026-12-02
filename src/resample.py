@@ -93,6 +93,19 @@ class MonteCarloSummary:
         Monte Carlo SE, which can come out as exactly zero.
     """
 
+    @property
+    def endpoint_mcse(self) -> tuple[float, float]:
+        """Monte Carlo SE of each interval endpoint: sd(batch endpoints) / sqrt(k).
+
+        Meaningful for a continuous statistic such as the mean; for a
+        statistic on a lattice use ``lower_matches`` and ``upper_matches``.
+        """
+        root_k = np.sqrt(self.n_batches)
+        return (
+            float(self.batch_lower.std(ddof=1) / root_k),
+            float(self.batch_upper.std(ddof=1) / root_k),
+        )
+
     batch_size: int
     batch_se: FloatArray
     se_mcse: float
