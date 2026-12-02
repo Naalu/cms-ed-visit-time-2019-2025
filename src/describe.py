@@ -24,6 +24,8 @@ MATCHED_LABEL = "matched (usable 2019 and 2025)"
 LOST_LABEL = "lost (usable 2019 only)"
 GAINED_LABEL = "gained (usable 2025 only)"
 NEVER_LABEL = "never usable"
+NOT_IN_FILES_LABEL = "not in either outcome file"
+RURAL_EMERGENCY_TYPE = "Rural Emergency Hospital"
 
 
 def display_table(
@@ -97,6 +99,22 @@ def not_available_codes(attrition: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def share_not_available_with_any(attrition: pd.DataFrame, codes: set[str]) -> float:
+    """Share of not-available hospital-years that carry at least one of ``codes``.
+
+    Unlike summing per-code shares from ``not_available_codes``, this counts
+    a hospital-year with two of the codes once.
+    """
+    total = with_code = 0
+    for year in ("2019", "2025"):
+        rows = attrition.loc[attrition[f"status_{year}"].eq("not available")]
+        total += int(rows["n_hospitals"].sum())
+        for text, n in zip(rows[f"footnotes_{year}"], rows["n_hospitals"], strict=True):
+            if codes_in(pd.Series([text])) & codes:
+                with_code += int(n)
+    return with_code / total
+
+
 def count_type_changes(matched: pd.DataFrame) -> int:
     """Count matched hospitals whose CMS type differs between the two releases.
 
@@ -134,7 +152,9 @@ def reporting_groups(hospitals: pd.DataFrame, config: AnalysisConfig) -> pd.Data
     -------
     pandas.DataFrame
         One row per group: n, median OP-18b in each year, share critical
-        access, and share of the low and very-high volume tiers.
+        access, and shares in the low and very-high volume tiers and with no
+        2018 tier ("not available" or absent from the 2020-01-04 release).
+        The tier shares use every hospital in the group as denominator.
     """
     rows = []
     for label, mask in _group_masks(hospitals).items():
@@ -150,6 +170,7 @@ def reporting_groups(hospitals: pd.DataFrame, config: AnalysisConfig) -> pd.Data
                 .mean(),
                 "tier low": subset["tier_2018"].eq("low").mean(),
                 "tier very high": subset["tier_2018"].eq("very high").mean(),
+                "no 2018 tier": (~subset["tier_2018"].isin(config.tier_levels)).mean(),
             }
         )
     return pd.DataFrame(rows)
@@ -179,13 +200,16 @@ def link_lost_by_address(
     info_2019: pd.DataFrame,
     info_2025: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Find 'lost' hospitals that reappear in 2025 under a different CCN.
+    """Link 'lost' hospitals to 2025 CCNs at the same street address and ZIP.
 
     A hospital that converts to critical access or Rural Emergency Hospital
     status gets a new CCN, so exact-CCN matching treats it as lost. This
-    links each lost hospital that is absent from the 2025 OP-18b file to a
-    2025 hospital with the same street address and ZIP code but a
-    different CCN.
+    links each lost hospital that is absent from the 2025 OP-18b file to
+    every 2025 hospital with the same street address and ZIP code but a
+    different CCN. A shared address does not by itself show that one
+    facility was renumbered (a psychiatric unit or a merged hospital can
+    share it too), so the output records what is known about the new CCN
+    and leaves the interpretation to the caller.
 
     The linkage is descriptive only. It is used to explain attrition and
     does not change the pre-specified analysis set (ANALYSIS_PLAN.md: CCNs
@@ -203,8 +227,9 @@ def link_lost_by_address(
     -------
     pandas.DataFrame
         One row per linked pair: ``ccn`` (old), ``new_ccn``, ``new_type``,
-        and ``new_ccn_usable_2025`` (whether the new CCN has a usable 2025
-        score).
+        ``new_ccn_existed_2019`` (the new CCN is already in the 2019
+        information file, so it is not a renumbering) and ``new_ccn_group``
+        (the new CCN's reporting group, or "not in either outcome file").
     """
     lost_unlisted = hospitals.loc[
         hospitals["op18b_2019_min"].notna() & hospitals["in_file_2025"].eq(0), ["ccn"]
@@ -217,12 +242,18 @@ def link_lost_by_address(
         lost_unlisted.merge(old, left_on="ccn", right_on="facility_id", how="inner")
         .merge(new, on="key", how="inner")
         .query("new_ccn != ccn")
+        .reset_index(drop=True)
     )
-    usable_2025 = hospitals.loc[hospitals["op18b_2025_min"].notna(), "ccn"]
-    linked = linked.assign(new_ccn_usable_2025=linked["new_ccn"].isin(usable_2025))
-    return linked[["ccn", "new_ccn", "new_type", "new_ccn_usable_2025"]].reset_index(
-        drop=True
+    group_of = pd.Series(NOT_IN_FILES_LABEL, index=hospitals["ccn"])
+    for label, mask in _group_masks(hospitals).items():
+        group_of[mask.to_numpy()] = label
+    linked = linked.assign(
+        new_ccn_existed_2019=linked["new_ccn"].isin(info_2019["facility_id"]),
+        new_ccn_group=linked["new_ccn"].map(group_of).fillna(NOT_IN_FILES_LABEL),
     )
+    return linked[
+        ["ccn", "new_ccn", "new_type", "new_ccn_existed_2019", "new_ccn_group"]
+    ]
 
 
 @dataclass(frozen=True)
@@ -230,7 +261,8 @@ class SelectionFacts:
     """Numbers behind the report's sentences about who is in the matched set.
 
     Every number in those sentences comes from here, so the text cannot drift
-    away from the data.
+    away from the data. Link counts are of old CCNs (hospitals), not of
+    links, unless the name says ``links``.
     """
 
     n_matched: int
@@ -244,13 +276,18 @@ class SelectionFacts:
     median_2025_matched: float
     median_2025_gained: float
     gained_share_critical_access: float
+    gained_share_no_tier: float
     lost_share_low_tier: float
     matched_share_low_tier: float
     n_lost_unlisted: int
-    n_relinked: int
+    n_address_matches: int
     n_links: int
-    link_types: dict[str, int]
-    n_relinked_usable_2025: int
+    n_to_existing_ccn: int
+    n_to_new_ccn: int
+    n_to_new_critical_access: int
+    n_to_new_rural_emergency: int
+    n_to_new_conversion: int
+    n_new_ccn_gained: int
 
 
 def selection_facts(
@@ -261,9 +298,15 @@ def selection_facts(
     matched, lost, gained = masks[MATCHED_LABEL], masks[LOST_LABEL], masks[GAINED_LABEL]
     score_2019, score_2025 = hospitals["op18b_2019_min"], hospitals["op18b_2025_min"]
     low_tier = hospitals["tier_2018"].eq("low")
+    no_tier = ~hospitals["tier_2018"].isin(config.tier_levels)
     critical_access = hospitals["hospital_type"].eq(config.critical_access_type)
     lost_unlisted = score_2019.notna() & hospitals["in_file_2025"].eq(0)
-    usable_linked = linked.groupby("ccn")["new_ccn_usable_2025"].any()
+
+    def hospitals_where(condition: pd.Series) -> int:
+        """Count old CCNs with at least one link meeting ``condition``."""
+        return int(linked.loc[condition, "ccn"].nunique())
+
+    new_number = ~linked["new_ccn_existed_2019"]
     return SelectionFacts(
         n_matched=int(matched.sum()),
         n_lost=int(lost.sum()),
@@ -276,16 +319,62 @@ def selection_facts(
         median_2025_matched=float(score_2025[matched].median()),
         median_2025_gained=float(score_2025[gained].median()),
         gained_share_critical_access=float(critical_access[gained].mean()),
+        gained_share_no_tier=float(no_tier[gained].mean()),
         lost_share_low_tier=float(low_tier[lost].mean()),
         matched_share_low_tier=float(low_tier[matched].mean()),
         n_lost_unlisted=int(lost_unlisted.sum()),
-        n_relinked=int(linked["ccn"].nunique()),
+        n_address_matches=int(linked["ccn"].nunique()),
         n_links=len(linked),
-        link_types={
-            str(k): int(v) for k, v in linked["new_type"].value_counts().items()
-        },
-        n_relinked_usable_2025=int(usable_linked.sum()),
+        n_to_existing_ccn=hospitals_where(~new_number),
+        n_to_new_ccn=hospitals_where(new_number),
+        n_to_new_critical_access=hospitals_where(
+            new_number & linked["new_type"].eq(config.critical_access_type)
+        ),
+        n_to_new_rural_emergency=hospitals_where(
+            new_number & linked["new_type"].eq(RURAL_EMERGENCY_TYPE)
+        ),
+        n_to_new_conversion=hospitals_where(
+            new_number
+            & linked["new_type"].isin(
+                [config.critical_access_type, RURAL_EMERGENCY_TYPE]
+            )
+        ),
+        n_new_ccn_gained=hospitals_where(
+            new_number & linked["new_ccn_group"].eq(GAINED_LABEL)
+        ),
     )
+
+
+def largest_changes(matched: pd.DataFrame, n: int = 5) -> pd.DataFrame:
+    """List the matched hospitals with the largest |d_i|, without identifiers.
+
+    ANALYSIS_PLAN.md: there is no upper cap, and the five largest |d_i| are
+    reported.
+    """
+    top = matched["change_min"].abs().nlargest(n).index
+    table = matched.loc[
+        top,
+        [
+            "op18b_2019_min",
+            "op18b_2025_min",
+            "change_min",
+            "footnotes_2019",
+            "footnotes_2025",
+            "sample_2019",
+            "sample_2025",
+        ],
+    ]
+    return table.rename(
+        columns={
+            "op18b_2019_min": "2019 (min)",
+            "op18b_2025_min": "2025 (min)",
+            "change_min": "d (min)",
+            "footnotes_2019": "footnotes 2019",
+            "footnotes_2025": "footnotes 2025",
+            "sample_2019": "charts 2019",
+            "sample_2025": "charts 2025",
+        }
+    ).reset_index(drop=True)
 
 
 def extreme_values(hospitals: pd.DataFrame, n: int = 5) -> pd.DataFrame:
@@ -323,7 +412,7 @@ def footnote_glossary(
     """Official CMS text for each footnote code, one column per release.
 
     The text comes from the Footnote Crosswalk file shipped in each archive,
-    so the report never paraphrases a code. Showing both releases side by
+    so CMS's wording is always available verbatim. Showing both releases side by
     side makes any change in a code's meaning visible.
 
     Parameters

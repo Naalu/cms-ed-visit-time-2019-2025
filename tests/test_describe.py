@@ -18,10 +18,12 @@ from src.describe import (
     extreme_values,
     footnote_glossary,
     funnel_steps,
+    largest_changes,
     link_lost_by_address,
     not_available_codes,
     reporting_groups,
     selection_facts,
+    share_not_available_with_any,
     tier_summary,
     year_summary,
 )
@@ -96,6 +98,7 @@ def test_reporting_groups_partition_the_table() -> None:
     assert table.loc[GAINED_LABEL, "median 2025 (min)"] == 160.0
     assert table.loc[MATCHED_LABEL, "critical access"] == 0.5
     assert table.loc[LOST_LABEL, "tier low"] == 1.0
+    assert table.loc[GAINED_LABEL, "no 2018 tier"] == 1.0  # tier is None
 
 
 def test_funnel_steps_count_hand_examples() -> None:
@@ -110,44 +113,65 @@ def _info(rows: list[tuple[str, str, str, str]]) -> pd.DataFrame:
     )
 
 
-def test_link_lost_by_address_finds_new_ccn_at_same_address() -> None:
+def test_link_lost_by_address_finds_other_ccns_at_same_address() -> None:
     hospitals = _hospitals()
     # 000003 is lost and absent from the 2025 file. Its address reappears in
-    # 2025 under 000099 (now a Rural Emergency Hospital). Punctuation, case
-    # and ZIP+4 differ but should not matter. 000004 is lost but still
-    # listed in 2025, so it is not a candidate.
+    # 2025 under 000099 (a Rural Emergency Hospital, new since 2019) and
+    # under 000002, a matched hospital that already existed in 2019.
+    # Punctuation, case and ZIP+4 differ but should not matter. 000004 is
+    # lost but still listed in 2025, so it is not a candidate.
     info_2019 = _info(
         [
             ("000003", "12 Main St.", "86001", "Critical Access Hospitals"),
             ("000004", "1 Elm Rd", "86002", "Acute Care Hospitals"),
+            ("000002", "9 Oak Ave", "86003", "Acute Care Hospitals"),
         ]
     )
     info_2025 = _info(
         [
             ("000099", "12 MAIN ST", "86001-1234", "Rural Emergency Hospital"),
+            ("000002", "12 Main St", "86001", "Acute Care Hospitals"),
             ("000098", "1 Elm Rd", "86002", "Acute Care Hospitals"),
             ("000005", "12 Main St", "99999", "Acute Care Hospitals"),
         ]
     )
     linked = link_lost_by_address(hospitals, info_2019, info_2025)
-    assert linked.to_dict("records") == [
+    assert linked.sort_values("new_ccn").to_dict("records") == [
+        {
+            "ccn": "000003",
+            "new_ccn": "000002",
+            "new_type": "Acute Care Hospitals",
+            "new_ccn_existed_2019": True,
+            "new_ccn_group": MATCHED_LABEL,
+        },
         {
             "ccn": "000003",
             "new_ccn": "000099",
             "new_type": "Rural Emergency Hospital",
-            "new_ccn_usable_2025": False,
-        }
+            "new_ccn_existed_2019": False,
+            "new_ccn_group": "not in either outcome file",
+        },
     ]
 
 
 def test_selection_facts_match_hand_counts() -> None:
     hospitals = _hospitals()
+    hospitals.loc[4, "tier_2018"] = "not available"  # the gained hospital
     linked = pd.DataFrame(
         {
-            "ccn": ["000003", "000003"],
-            "new_ccn": ["000005", "000077"],
-            "new_type": ["Acute Care Hospitals", "Rural Emergency Hospital"],
-            "new_ccn_usable_2025": [True, False],
+            "ccn": ["000003", "000003", "000003"],
+            "new_ccn": ["000005", "000077", "000002"],
+            "new_type": [
+                "Critical Access Hospitals",
+                "Rural Emergency Hospital",
+                "Acute Care Hospitals",
+            ],
+            "new_ccn_existed_2019": [False, False, True],
+            "new_ccn_group": [
+                GAINED_LABEL,
+                "not in either outcome file",
+                MATCHED_LABEL,
+            ],
         }
     )
     facts = selection_facts(hospitals, linked, CONFIG)
@@ -162,13 +186,42 @@ def test_selection_facts_match_hand_counts() -> None:
     assert facts.median_2019_matched == 120.0
     # All usable 2025 scores: 130, 150, 160 -> median 150.
     assert facts.median_2025_all_usable == 150.0
+    assert facts.gained_share_no_tier == 1.0
     assert facts.n_lost_unlisted == 1  # only 000003 is absent from 2025
-    assert facts.n_relinked == 1 and facts.n_links == 2
-    assert facts.link_types == {
-        "Acute Care Hospitals": 1,
-        "Rural Emergency Hospital": 1,
-    }
-    assert facts.n_relinked_usable_2025 == 1
+    # One old CCN with three links, counted once in every hospital count.
+    assert facts.n_address_matches == 1 and facts.n_links == 3
+    assert facts.n_to_existing_ccn == 1 and facts.n_to_new_ccn == 1
+    assert facts.n_to_new_critical_access == 1
+    assert facts.n_to_new_rural_emergency == 1
+    assert facts.n_to_new_conversion == 1  # one hospital, two conversion links
+    assert facts.n_new_ccn_gained == 1
+
+
+def test_largest_changes_ranks_by_absolute_change() -> None:
+    matched = (
+        _hospitals().dropna(subset=["change_min"]).assign(sample_2019=[50.0, 60.0])
+    )
+    matched.loc[1, "change_min"] = -45.0  # make the second change the largest
+    table = largest_changes(matched, n=2)
+    assert table["d (min)"].tolist() == [-45.0, 30.0]
+    assert "ccn" not in table.columns
+
+
+def test_share_with_any_code_counts_each_hospital_year_once() -> None:
+    attrition = pd.DataFrame(
+        {
+            "status_2019": ["not available", "not available", "numeric"],
+            "status_2025": ["numeric", "not available", "not available"],
+            "footnotes_2019": ["5,19", "1", "-"],
+            "footnotes_2025": ["-", "19", "7"],
+            "n_hospitals": [10, 3, 2],
+        }
+    )
+    # Not-available hospital-years: 2019 -> 10 (5,19) + 3 (1); 2025 -> 3 (19)
+    # + 2 (7). Total 18; with 5 or 19: 10 + 3 = 13.
+    assert share_not_available_with_any(attrition, {"5", "19"}) == pytest.approx(
+        13 / 18
+    )
 
 
 def test_extreme_values_lists_largest_scores_across_years() -> None:
