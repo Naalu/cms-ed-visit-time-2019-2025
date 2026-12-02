@@ -89,3 +89,21 @@ def test_coverage_plot_labels_each_method_and_population() -> None:
     ]
     annotations = {t.get_text() for t in axis.texts}
     assert {"97.0%", "99.0%", "nominal 95%"} <= annotations
+
+
+def test_coverage_plot_marks_the_exact_sign_test_value() -> None:
+    summary = pd.DataFrame(
+        {
+            "population": ["P1", "P1"],
+            "method": ["percentile bootstrap", "sign test"],
+            "coverage (%)": [93.4, 93.5],
+            "coverage lower (%)": [91.7, 91.8],
+            "coverage upper (%)": [94.9, 94.9],
+        }
+    )
+    figure = plot_coverage(summary, 0.95, THEME, exact_sign_test={"P1": 95.44})
+    (axis,) = figure.axes
+    marks = [c for c in axis.collections if isinstance(c, PathCollection)]
+    (offsets,) = [np.asarray(m.get_offsets()) for m in marks]
+    # One mark, at 95.44, on the sign-test row (the lower of the two rows).
+    assert offsets.tolist() == [[95.44, 0.0]]

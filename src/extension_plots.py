@@ -153,8 +153,18 @@ def plot_balance(balance: pd.DataFrame, limit: float, theme: Theme) -> Figure:
     return figure
 
 
-def plot_coverage(summary: pd.DataFrame, level: float, theme: Theme) -> Figure:
-    """Draw E3: coverage of each interval method with its exact 95% interval."""
+def plot_coverage(
+    summary: pd.DataFrame,
+    level: float,
+    theme: Theme,
+    *,
+    exact_sign_test: dict[str, float] | None = None,
+) -> Figure:
+    """Draw E3: coverage of each interval method with its exact 95% interval.
+
+    ``exact_sign_test`` maps a population to the sign test's exact coverage
+    (%); when given, it is marked on that population's sign-test row.
+    """
     rows = summary.reset_index(drop=True)
     labels = [f"{r.method}\n{r.population}" for r in rows.itertuples()]
     y = np.arange(len(rows))[::-1]
@@ -185,6 +195,22 @@ def plot_coverage(summary: pd.DataFrame, level: float, theme: Theme) -> Figure:
             markersize=6,
             capsize=3,
         )
+        if exact_sign_test:
+            sign_rows = rows["method"].eq("sign test").to_numpy()
+            axis.scatter(
+                [
+                    exact_sign_test[str(pop)]
+                    for pop in rows.loc[sign_rows, "population"]
+                ],
+                y[sign_rows],
+                marker="x",
+                s=45,
+                color=theme.orange,
+                linewidths=1.6,
+                label="exact sign-test coverage",
+                zorder=4,
+            )
+            axis.legend(loc="lower right", frameon=False, fontsize=8)
         for yy, value in zip(y, estimate, strict=True):
             axis.annotate(
                 f"{value:.1f}%",

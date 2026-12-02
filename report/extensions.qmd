@@ -10,6 +10,7 @@ jupyter: python3
 #| label: setup
 #| include: false
 import json
+import math
 
 import numpy as np
 import pandas as pd
@@ -17,6 +18,7 @@ from IPython.display import Markdown
 
 from src.clean import build_staged_data, load_footnote_crosswalks
 from src.config import EXTENSION_SNAPSHOTS, AnalysisConfig, DataSourceConfig, ExtensionConfig
+from src.coverage import clopper_pearson, jittered, sign_test_exact_misses
 from src.describe import codes_in, display_table, footnote_glossary
 from src.extension_plots import plot_balance, plot_coverage, plot_trajectory
 from src.inference import primary_analysis
@@ -51,7 +53,7 @@ assert not check_manifest(extension.raw_dir), "plan-v2 extracts differ from thei
 ```
 
 ::: {.callout-important appearance="simple"}
-**Post-grade extensions, pre-specified at the [`plan-v2`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v2) tag; not part of the graded submission.** The graded report is [here](analysis.html) and is unchanged. Everything on this page follows the plan section ["Extensions after the course deadline (plan-v2)"](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/plan-v2/ANALYSIS_PLAN.md), written and tagged before any of these analyses ran. One deviation from it is logged below and in the plan.
+**Post-grade extensions, pre-specified at the [`plan-v2`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v2) tag; not part of the graded submission.** The graded report is [here](analysis.html) and is unchanged. Everything on this page follows the plan section ["Extensions after the course deadline (plan-v2)"](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/plan-v2/ANALYSIS_PLAN.md), written and tagged before any of these analyses ran. Two departures from it, one in E2 and one in E3, are explained where they occur and logged in the plan.
 :::
 
 ```{python}
@@ -68,23 +70,35 @@ coverage_note = json.loads((coverage_dir / "coverage_run.json").read_text(encodi
 
 share = trajectory.early_share
 recent = trajectory.steps[(2023, 2025)]
+lv = {year: result.estimate for year, result in trajectory.levels.items()}
+assert lv[2023] == max(lv.values()) and recent.interval[1] < 0
+coverage_check = json.loads(
+    (coverage_dir / "coverage_sign_check.json").read_text(encoding="utf-8")
+)
 Markdown(
-    f"**Most of the 2019-to-2025 change had already arrived by 2021, and visit "
-    f"time has been roughly flat since 2023.** In the {trajectory.n_panel:,} "
-    f"hospitals with data in all five years, the median change from 2019 to 2021 was "
-    f"{share.estimate:.0%} of the change from 2019 to 2025 (95% interval "
-    f"{share.interval[0]:.0%} to {share.interval[1]:.0%}), and the step from 2023 to "
-    f"2025 was {signed(recent.estimate, 1)} minutes ({signed(recent.interval[0], 1)} to "
-    f"{signed(recent.interval[1], 1)})."
+    f"**Most of the change from 2019 to 2025 had arrived by 2021, and visit time has "
+    f"eased slightly since 2023.** In the {trajectory.n_panel:,} hospitals with data in "
+    f"2018, 2019, 2021, 2023 and 2025, the typical hospital's median visit for patients "
+    f"treated and sent home went from {lv[2019]:.1f} minutes in 2019 to {lv[2021]:.0f} in "
+    f"2021, peaked at {lv[2023]:.0f} in 2023 and was {lv[2025]:.0f} in 2025. The step "
+    f"since 2023, {signed(recent.estimate, 1)} minutes ({signed(recent.interval[0], 1)} "
+    f"to {signed(recent.interval[1], 1)}), is inside the plan's ±"
+    f"{config.negligible_threshold_min:g}-minute negligible band.\n\n"
+    f"Reweighting the matched hospitals toward every hospital that reported in 2019 "
+    f"leaves the graded estimate at {interval_text(ipw.median.estimate, ipw.median.interval)} "
+    f"minutes (E2). A simulation shows the graded interval method behaves like a "
+    f"distribution-free one on data like these, and on the real whole-minute scores both "
+    f"are conservative (E3)."
     if trajectory.early_reading == "most of the change had arrived by 2021"
     and trajectory.recent_reading == "roughly flat since 2023"
-    else "**The summary sentence was written for a different result; see E1.**"
+    and ipw.median.estimate == lead.estimate
+    else "**The summary was written for a different result; see each section.**"
 )
 ```
 
 # E1. Trajectory, 2018 to 2025 {#sec-e1}
 
-The graded analysis compares 2019 with 2025, so it cannot say when the change happened. This section adds calendar 2021 and 2023 and follows the same hospitals through five years.
+OP-18b is CMS's measure of the median time, in minutes, from arrival in the emergency department to departure, for patients treated and sent home; each hospital reports one value per year. Every median on this page is a median across hospitals of those values, not a patient-level median. The graded analysis compares 2019 with 2025, so it cannot say when the change happened. This section adds calendar 2021 and 2023 and follows the same hospitals through 2018, 2019, 2021, 2023 and 2025.
 
 ## Data and panel
 
@@ -106,6 +120,8 @@ Markdown(
     f"checksummed the same way as the graded data, and the same value rules apply.\n\n"
     f"The **panel** is the {in_panel.sum():,} hospitals of the {len(table):,} in the "
     f"graded matched set ({in_panel.mean():.1%}) with a usable score in all five years. "
+    f"Hospitals that converted to Rural Emergency Hospitals report in a separate CMS file "
+    f"and have no 2025 OP-18b, so they are not in the matched set or the panel. "
     f"@tbl-e1-selection compares it with the whole matched set: its median change from "
     f"2019 to 2025 is {selection.loc['median change 2019 to 2025 (min)', 'five-year panel']:.1f} "
     f"minutes, against {selection.loc['median change 2019 to 2025 (min)', 'matched set']:.1f} "
@@ -148,7 +164,7 @@ display_table(footnote_glossary(codes, crosswalks))
 ```{python}
 #| label: fig-e1-trajectory
 #| fig-cap: "E1: left, the median OP-18b each year in the five-year panel (blue, with 95% intervals) and among every hospital reporting that year (dashed). Right, the panel's median change from 2019, with 95% intervals; the grey band is the plan's ±5-minute negligible band. 2020 has no full-year data."
-#| fig-alt: "Two panels on a time axis from 2018 to 2025. Left: the panel's median visit time rises from about 136 minutes in 2018 to about 153 in 2021 and stays near 154 to 155 through 2025; the line for all reporting hospitals runs a few minutes lower with the same shape. Right: the median change from 2019 is minus 2 in 2018, plus 14 in 2021, plus 17 in 2023 and plus 15 in 2025."
+#| fig-alt: "Two panels on a time axis from 2018 to 2025. Left: the panel's median visit time rises from about 136 minutes in 2018 to about 153 in 2021 and stays near 154 to 155 through 2025; the line for all reporting hospitals runs one to five minutes lower, rises by a similar amount to 2021 and falls more after 2023. Right: the median change from 2019 is minus 2 in 2018, plus 14 in 2021, plus 17 in 2023 and plus 15 in 2025."
 #| echo: false
 all_reporters = all_reporter_medians(scores)
 by_year = trajectory.by_year_frame().set_index("year")
@@ -159,7 +175,7 @@ assert abs(level[2018] - 136) <= 1 and abs(level[2021] - 153) <= 1
 assert 153 <= level[2023] <= 156 and 153 <= level[2025] <= 156
 assert [change[y] for y in (2018, 2021, 2023, 2025)] == [-2.0, 14.0, 17.0, 15.0]
 gap = by_year["median (min)"] - all_reporters["median (min)"]
-assert (gap > 0).all() and gap.max() <= 5  # "runs a few minutes lower"
+assert (gap >= 1).all() and gap.max() <= 5  # "one to five minutes lower"
 by_year = by_year.reset_index()
 save_figure(
     plot_trajectory(by_year, all_reporters, trajectory.n_panel, config, theme),
@@ -178,6 +194,10 @@ reporter_jump = all_reporters.loc[2021, "median (min)"] - all_reporters.loc[2019
 panel_jump = trajectory.levels[2021].estimate - trajectory.levels[2019].estimate
 assert abs(reporter_jump - panel_jump) <= 3  # "a similar jump"
 assert recent.interval[1] < 0  # "a small decline"
+reporter_ease = all_reporters.loc[2025, "median (min)"] - all_reporters.loc[2023, "median (min)"]
+panel_ease = lv[2025] - lv[2023]
+assert reporter_ease < panel_ease < 0  # "falls more among all reporters"
+recent_distinct = recent.n_distinct
 Markdown(
     f"**When the change arrived.** The plan fixed one summary in advance: "
     f"S = median(2021 − 2019) / median(2025 − 2019) in the panel. The median change "
@@ -189,16 +209,19 @@ Markdown(
     f"{fast['per year (min)']:.1f} minutes a year "
     f"({fast['per year lower']:.1f} to {fast['per year upper']:.1f}).\n\n"
     f"**Since 2023.** The step from 2023 to 2025 was {signed(recent.estimate, 1)} "
-    f"minutes ({signed(recent.interval[0], 1)} to {signed(recent.interval[1], 1)}): a "
-    f"small decline, but one that lies inside the "
-    f"±{config.negligible_threshold_min:g}-minute band, so by "
-    f"the plan's rule visit time has been **{trajectory.recent_reading}**. The band was "
-    f"set for the six-year change; using it for a two-year step is the plan's stated "
-    f"choice, not a new threshold.\n\n"
+    f"minutes ({signed(recent.interval[0], 1)} to {signed(recent.interval[1], 1)}). That "
+    f"is a small decline, and its interval excludes zero, but it lies inside the "
+    f"±{config.negligible_threshold_min:g}-minute band, so the plan's rule reads visit "
+    f"time as **{trajectory.recent_reading}**. (The step's bootstrap distribution takes "
+    f"only {recent_distinct} distinct values, because medians of whole-minute changes "
+    f"move in half-minute steps.) The plan set the band for the six-year change and chose "
+    f"in advance to reuse it for a two-year step.\n\n"
     f"**Every reporting hospital.** The dashed line in @fig-e1-trajectory has no panel "
     f"requirement. Its median rose {reporter_jump:.1f} minutes from 2019 to 2021, against "
-    f"{panel_jump:.1f} for the panel's median, so the shape is not an artefact of "
-    f"requiring five years of data."
+    f"{panel_jump:.1f} for the panel, so requiring five years of data does not create the "
+    f"jump. After 2023 it falls further than the panel's "
+    f"({signed(reporter_ease, 1)} minutes against {signed(panel_ease, 1)}), so the easing "
+    f"since 2023 is larger among all reporting hospitals."
 )
 ```
 
@@ -221,7 +244,7 @@ display_table(
 
 **Caveats.**
 
-- 2021 includes pandemic effects on ED staffing and volume.
+- 2021 falls within the COVID-19 pandemic.
 - A change between 2019 and 2021 cannot be dated within that two-year gap.
 - On the measure's definition: the 2021 and 2023 files describe OP-18b in the same words as 2018 and 2019, and the graded report ([section 4](analysis.html#sec-measure)) explains why the longer 2025 wording is not a new definition. I did not review the release notes of every specifications manual between 2018 and 2025, so changes in abstraction guidance cannot be ruled out. CMS has finalized removing OP-18 from the outpatient reporting program from 2028, after these data ([CY 2026 OPPS final rule fact sheet](https://www.cms.gov/newsroom/fact-sheets/calendar-year-2026-hospital-outpatient-prospective-payment-system-opps-ambulatory-surgical-center)).
 
@@ -257,7 +280,7 @@ Markdown(
     f"Newton's method. Each matched hospital is weighted by 1 / fitted probability, "
     f"truncated at the 1st and 99th percentiles, and the weighted median of the change is "
     f"computed. The interval comes from {extension.n_ipw_bootstrap:,} resamples of all "
-    f"2019 reporters, each refitting the model.\n\n"
+    f"2019 reporters, and the model is refit in each.\n\n"
     f"**Balance.** The plan's rule: the row is interpreted only if every covariate's "
     f"weighted standardized difference is at most {extension.max_weighted_smd:g} and the "
     f"effective sample size is at least {extension.min_ess_fraction:.0%} of the matched "
@@ -272,7 +295,11 @@ Markdown(
     f"**{interval_text(ipw.median.estimate, ipw.median.interval)} minutes**, against "
     f"{interval_text(lead.estimate, lead.interval)} unweighted: "
     f"{ipw.reading(lead.estimate, config)}. Reweighting toward every 2019 reporter does "
-    f"not change the estimate."
+    f"not change the estimate. That agreement was expected: with "
+    f"{ipw.n_matched / ipw.n_reporters:.0%} of reporters retained and weights this close "
+    f"to 1, the weighted median could barely move. The row tests selection on these "
+    f"covariates only; selection on unmeasured traits, closures and CCN changes remain "
+    f"untested."
     if ipw.median.estimate == lead.estimate
     else "**The result sentence was written for a different result; see the tables.**"
 )
@@ -300,10 +327,22 @@ diagnostics = pd.concat(
         pd.Series({"Kish effective sample size": ipw.ess, "c-statistic": ipw.c_statistic}),
     ]
 )
+formats = {"Kish effective sample size": "{:,.0f}", "largest weight's share (%)": "{:.2f}"}
 display_table(
-    diagnostics.rename_axis("diagnostic").rename("value").reset_index(),
-    decimals={"value": 3},
+    pd.DataFrame(
+        {
+            "diagnostic": diagnostics.index,
+            "value": [formats.get(k, "{:.3f}").format(v) for k, v in diagnostics.items()],
+        }
+    )
 )
+```
+
+```{python}
+#| label: tbl-e2-mc
+#| tbl-cap: "Monte Carlo error for E2's weighted median (10 batches of 200 resamples)."
+#| echo: false
+display_table(ipw.median.to_frame(), decimals={"bootstrap SE": 3, "MCSE of SE": 3}) 
 ```
 
 ```{python}
@@ -328,19 +367,22 @@ assert abs(squared_rest) < abs(squared_all) / 2
 Markdown(
     f"One lost hospital had a 2019 value of {far['op18b_2019_min']:,.0f} minutes, "
     f"{far['op18b_2019_min'] / reporters['op18b_2019_min'].median():.0f} times the median. "
-    f"The squared term gives it a fitted probability of essentially zero. Lost hospitals "
+    f"The squared term gives it a fitted probability of about zero. Lost hospitals "
     f"carry no weight, so it does not enter the weighted median, but it does pull the "
     f"squared term's coefficient. It is also why the squared 2019 value is the one "
     f"covariate weighting barely moves in @fig-e2-balance: that single hospital raises the "
     f"target's mean of the squared value, and no weighting of matched hospitals can reach "
     f"it. Without it, the weighted difference for that term is {abs(squared_rest):.3f} "
-    f"instead of {abs(squared_all):.3f}.\n\n"
+    f"instead of {abs(squared_all):.3f} (a diagnostic added after the results; it is not "
+    f"in the plan and changes no estimate).\n\n"
     f"**Deviation from plan-v2.** In the propensity model, a covariate level with fewer "
-    f"than 20 lost hospitals joins an adjacent level. Otherwise some resample would almost "
-    f"surely contain none of that level's lost hospitals, its coefficient would diverge and "
-    f"the fit would fail. Two levels were affected, judged from counts alone before any "
-    f"weighted estimate: the six territory hospitals (all in Puerto Rico; three lost) join "
-    f"the South, and the 'very high' 2018 tier (seven lost) joins 'high'."
+    f"than 20 lost hospitals joins an adjacent level. Otherwise some resample would likely "
+    f"contain none of that level's lost hospitals (for seven lost hospitals, at least one "
+    f"of 2,000 resamples does so with probability about 0.84), its coefficient would "
+    f"diverge and the fit would fail. Judged from counts alone before any weighted "
+    f"estimate, the six territory hospitals (all in Puerto Rico; three lost) join the "
+    f"South, and the 'very high' 2018 tier (seven lost) joins 'high', which with 16 lost "
+    f"was also under 20; the merged level has 23."
 )
 ```
 
@@ -350,13 +392,23 @@ The graded analysis reports two intervals for the median change: the percentile 
 
 ```{python}
 #| label: fig-e3-coverage
-#| fig-cap: "E3: share of simulated samples whose 95% interval covers the population median, with exact (Clopper-Pearson) 95% intervals for that share. P0: the observed change scores. P1: the same scores with U(−0.5, 0.5) noise, which removes ties."
-#| fig-alt: "Four dots with error bars. Both methods on the observed scores sit near 99 percent, well right of the dashed nominal line at 95. Both methods on the jittered scores sit near 93.5 percent, just left of it."
+#| fig-cap: "E3: share of simulated samples whose 95% interval covers the population median, with exact (Clopper-Pearson) 95% intervals for that share. Orange crosses: the sign test's exact coverage on each population, computed rather than simulated (added after the results). P0: the observed change scores. P1: the same scores with U(−0.5, 0.5) noise, which removes ties."
+#| fig-alt: "Four dots with error bars. Both methods on the observed scores sit near 99 percent, well right of the dashed nominal line at 95. Both methods on the jittered scores sit near 93.5 percent, just left of it, while an orange cross for the sign test's exact coverage on the jittered scores sits just right of the line, at 95.4 percent."
 #| echo: false
 cov = coverage.set_index(["population", "method"])
 p0, p1 = coverage["population"].unique()
 assert (cov.loc[p0, "coverage (%)"] > 98.5).all() and (cov.loc[p1, "coverage (%)"].between(93, 94)).all()
-save_figure(plot_coverage(coverage, config.ci_level, theme), extension.figures_dir / "e3_coverage.png");
+# Exact sign-test coverage (an addition after the results; see the text below).
+change = matched["change_min"].to_numpy(dtype=float)
+exact = {
+    p0: sign_test_exact_misses(change, config.ci_level),
+    p1: sign_test_exact_misses(jittered(change, config.seed), config.ci_level),
+}
+exact_cov = {name: 100 * (1 - below - above) for name, (below, above) in exact.items()}
+save_figure(
+    plot_coverage(coverage, config.ci_level, theme, exact_sign_test=exact_cov),
+    extension.figures_dir / "e3_coverage.png",
+);
 ```
 
 ```{python}
@@ -369,14 +421,6 @@ display_table(coverage, decimals={"coverage lower (%)": 1, "coverage upper (%)":
 ```{python}
 #| label: e3-text
 #| echo: false
-from src.coverage import jittered, sign_test_exact_misses
-
-change = matched["change_min"].to_numpy(dtype=float)
-exact = {
-    p0: sign_test_exact_misses(change, config.ci_level),
-    p1: sign_test_exact_misses(jittered(change, config.seed), config.ci_level),
-}
-exact_cov = {name: 100 * (1 - below - above) for name, (below, above) in exact.items()}
 boot0, sign0 = cov.loc[(p0, "percentile bootstrap")], cov.loc[(p0, "sign test")]
 boot1, sign1 = cov.loc[(p1, "percentile bootstrap")], cov.loc[(p1, "sign test")]
 pairs1 = coverage_pairs.loc[p1]
@@ -384,6 +428,12 @@ n_samples = coverage_note["samples per population"]
 agree = pairs1["both cover"] + pairs1["neither"]
 se1 = 100 * np.sqrt(exact_cov[p1] / 100 * (1 - exact_cov[p1] / 100) / n_samples)
 shortfall_se = (exact_cov[p1] - sign1["coverage (%)"]) / se1
+chance_p = math.erfc(shortfall_se / math.sqrt(2))  # two-sided normal tail
+check_n = coverage_check["samples"]
+check_hits = check_n - coverage_check["misses below"] - coverage_check["misses above"]
+check_cov = 100 * check_hits / check_n
+check_ci = tuple(100 * x for x in clopper_pearson(check_hits, check_n, config.ci_level))
+assert check_ci[0] <= exact_cov[p1] <= check_ci[1]  # "in line with the exact value"
 # Directional claims below.
 assert boot0["misses above"] == sign0["misses above"] == 0
 assert min(boot0["endpoint at the median (%)"], sign0["endpoint at the median (%)"]) > 20
@@ -399,24 +449,28 @@ Markdown(
     f"a quarter of the intervals ({boot0['endpoint at the median (%)']:.1f}% for the "
     f"bootstrap, {sign0['endpoint at the median (%)']:.1f}% for the sign test) have an "
     f"endpoint exactly at 15 minutes, and "
-    f"a closed interval whose endpoint sits on the median covers it. That is a property of "
-    f"whole-minute data, not of either method.\n\n"
+    f"a closed interval whose endpoint sits on the median covers it. Whole-minute data "
+    f"cause this, and both methods inherit it.\n\n"
     f"**Without ties (P1), the two methods behave alike.** Coverage was "
     f"{boot1['coverage (%)']:.1f}% for the percentile bootstrap and "
     f"{sign1['coverage (%)']:.1f}% for the sign test, with misses split evenly between "
     f"the two sides. The methods agreed on {agree:,} of {n_samples:,} samples (@tbl-e3-pairs), "
     f"and their mean widths differ by "
     f"{abs(boot1['mean width (min)'] - sign1['mean width (min)']):.2f} minutes.\n\n"
-    f"**Both P1 estimates are below 95%, and the exact value points to this run's "
-    f"samples, not the method.** The "
-    f"sign test's coverage on a finite population can be computed exactly, without "
-    f"simulation (an addition made after seeing these results; see the plan's "
-    f"deviations log). On P1 it is {exact_cov[p1]:.2f}%, so the simulated "
-    f"{sign1['coverage (%)']:.1f}% is {shortfall_se:.1f} standard errors low: this set of "
-    f"{n_samples:,} samples happened to contain unusually many samples whose median fell "
-    f"far from the population's. The bootstrap missed on almost exactly the same samples, "
-    f"which is why it is low by the same amount. On P0 the exact value, "
-    f"{exact_cov[p0]:.2f}%, matches the simulation.\n\n"
+    f"**Both P1 estimates are below 95%, most likely by chance.** Two checks were added "
+    f"after seeing these results (logged in the plan). First, the sign test's coverage on "
+    f"a finite population can be computed exactly from two binomial probabilities. On P1 "
+    f"it is {exact_cov[p1]:.2f}%, so the simulated {sign1['coverage (%)']:.1f}% is "
+    f"{shortfall_se:.1f} standard errors low (two-sided p about {chance_p:.3f}). On a "
+    f"population without ties the exact value depends only on ranks, so it holds whatever "
+    f"jitter was drawn. Second, a fresh simulation of the sign test alone, with "
+    f"{coverage_check['samples']:,} samples from its own random stream, gives "
+    f"{check_cov:.2f}% (exact interval {check_ci[0]:.2f} to {check_ci[1]:.2f}%), in line "
+    f"with the exact value. So the pre-specified run drew an unlucky set of "
+    f"{n_samples:,} samples. The bootstrap missed on nearly the same samples "
+    f"(@tbl-e3-pairs), which is why it is low by the same amount; it has no exact "
+    f"counterpart to check against. On P0 the exact value, {exact_cov[p0]:.2f}%, matches "
+    f"the simulation.\n\n"
     f"**Reading.** On data like these, the percentile bootstrap used in the graded analysis "
     f"performs like the distribution-free sign-test interval, with the same coverage and "
     f"width, and the whole-minute lattice makes both conservative on the real scores."
@@ -447,7 +501,7 @@ display_table(
 )
 ```
 
-**Limits.** With `{python} f"{n_samples:,}"` samples, a coverage near 95% has a Monte Carlo standard error of about 0.7 points, so only large differences show; this run's sign-test estimate sat `{python} f"{exact_cov[p1] - sign1['coverage (%)']:.1f}"` points below the exact value. Each sample's bootstrap uses `{python} f"{coverage_note['inner bootstrap resamples']:,}"` resamples instead of the report's 10,000, which makes its endpoints noisier. Samples are drawn independently, so this design cannot evaluate the state-clustered interval.
+**Limits.** With `{python} f"{n_samples:,}"` samples, a coverage near 95% has a Monte Carlo standard error of about 0.7 points, so only large differences show, and this run's sign-test estimate sat `{python} f"{exact_cov[p1] - sign1['coverage (%)']:.1f}"` points below the exact value. Each sample's bootstrap uses `{python} f"{coverage_note['inner bootstrap resamples']:,}"` resamples instead of the report's 10,000, which makes its endpoints noisier. Samples are drawn independently, so this design cannot evaluate the state-clustered interval.
 
 # E4. Checking for newer CMS releases {#sec-e4}
 
@@ -461,7 +515,8 @@ The plan records three extensions that were considered and dropped before taggin
 
 ```bash
 uv run python -m src.acquire --extensions   # verify the 2021 and 2023 extracts
-uv run python -m src.coverage               # E3 (about 15 minutes; output committed)
+uv run python -m src.coverage               # E3 (about 13 minutes; output committed)
+uv run python -m src.coverage --sign-check 100000   # the added sign-test check (seconds)
 uv run --group render quarto render         # both pages
 ```
 

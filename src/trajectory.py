@@ -202,14 +202,14 @@ def selection_comparison(table: pd.DataFrame, config: AnalysisConfig) -> pd.Data
     """Compare the panel with the whole matched set on the plan's traits."""
 
     def describe(frame: pd.DataFrame) -> dict[str, float]:
-        tier = frame["tier_2018"].fillna("no 2018 tier")
+        tier = frame["tier_2018"].fillna("no 2018 record")
         out = {
             "hospitals": float(len(frame)),
             "median 2019 OP-18b (min)": float(frame[year_column(2019)].median()),
             "median change 2019 to 2025 (min)": float(frame["change_min"].median()),
             "critical access (%)": 100 * float(frame["is_critical_access"].mean()),
         }
-        for level in (*config.tier_levels, "not available", "no 2018 tier"):
+        for level in (*config.tier_levels, "not available", "no 2018 record"):
             out[f"2018 tier {level} (%)"] = 100 * float(tier.eq(level).mean())
         return out
 
