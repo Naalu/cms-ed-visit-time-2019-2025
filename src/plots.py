@@ -112,6 +112,11 @@ def save_figure(figure: Figure, path: Path) -> Path:
     return path
 
 
+def signed(value: float, decimals: int = 0) -> str:
+    """Format a number with an explicit sign and a typographic minus."""
+    return f"{value:+.{decimals}f}".replace("-", MINUS)
+
+
 def _label_vline(
     axis: Axes,
     x: float,
@@ -207,7 +212,7 @@ def plot_estimand_schematic(theme: Theme) -> Figure:
                 markersize=4,
             )
             left.annotate(
-                f"{d:+.0f}",
+                signed(d),
                 xy=(1, a),
                 xytext=(6, 0),
                 textcoords="offset points",
@@ -235,7 +240,7 @@ def plot_estimand_schematic(theme: Theme) -> Figure:
         _label_vline(
             right,
             median_change,
-            f"median d = {median_change:+.0f}",
+            f"median d = {signed(median_change)}",
             theme.orange,
             theme,
         )
@@ -290,7 +295,11 @@ def plot_change_histogram(
         )
         axis.axvline(0, color=theme.ink, linewidth=1, zorder=3)
         _label_vline(
-            axis, median_change, f"median {median_change:+.1f} min", theme.orange, theme
+            axis,
+            median_change,
+            f"median {signed(median_change, 1)} min",
+            theme.orange,
+            theme,
         )
         neg, op = config.negligible_threshold_min, config.operational_threshold_min
         # Short labels just above the plotting area (they cannot collide with
@@ -327,7 +336,7 @@ def plot_change_histogram(
                 1,
                 -0.24,
                 f"{n_outside} hospitals outside "
-                f"{low:+.0f} to {high:+.0f} min not shown",
+                f"{signed(low)} to {signed(high)} min not shown",
                 transform=axis.transAxes,
                 ha="right",
                 fontsize=8,

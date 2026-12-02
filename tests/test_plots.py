@@ -26,6 +26,7 @@ from src.plots import (
     plot_estimand_schematic,
     plot_paired_scatter,
     save_figure,
+    signed,
 )
 
 CONFIG = AnalysisConfig()
@@ -64,6 +65,12 @@ def _bar_heights(figure: Figure) -> list[float]:
 def _saves(figure: Figure, tmp_path: Path) -> None:
     path = save_figure(figure, tmp_path / "sub" / "figure.png")
     assert path.exists() and path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_signed_uses_typographic_minus() -> None:
+    assert signed(-10) == "\u221210"
+    assert signed(15.04, 1) == "+15.0"
+    assert signed(0) == "+0"
 
 
 def test_theme_does_not_leak_rc_settings() -> None:
