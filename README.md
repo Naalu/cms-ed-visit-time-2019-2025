@@ -16,6 +16,17 @@
 
 STA 556 final project (Data Science Workflows, Northern Arizona University, Fall 2026).
 
+## After the course: 2018 to 2025
+
+Four post-grade extensions, pre-specified at the [`plan-v2`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v2) tag and kept apart from the graded analysis, which CI checks is unchanged. They are on their own page: [read it online](https://naalu.github.io/cms-ed-visit-time-2019-2025/report/extensions.html), or open [`docs/report/extensions.html`](docs/report/extensions.html).
+
+![Median OP-18b each year from 2018 to 2025 in the five-year panel and among all reporting hospitals, and the panel's median change from 2019](figures/extensions/e1_trajectory.png)
+
+- **When the change arrived.** In the 3,646 matched hospitals with data in all five years, the median change from 2019 was +14.0 minutes by 2021 and +15.0 by 2025, so most of it had arrived by 2021. The step from 2023 to 2025 (−2.0 minutes, interval −2.0 to −1.0) lies inside the negligible band.
+- **Beyond the hospitals that kept reporting.** Weighting the matched set toward all 4,069 hospitals that reported in 2019 gives the same estimate, +15.0 minutes (14.0 to 16.0).
+- **The interval method.** In a simulation, the percentile bootstrap and the sign-test interval behaved alike. On the whole-minute scores both cover the median more often than 95% of the time.
+- **New releases.** `uv run python -m src.acquire --list-new` lists newer CMS releases without downloading anything; analyzing one would need a new tagged plan section first.
+
 ## Reproduce
 
 From the repository root, with [uv](https://docs.astral.sh/uv/) installed:
