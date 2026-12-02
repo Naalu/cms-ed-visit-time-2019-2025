@@ -153,8 +153,11 @@ def fit_logistic(
     Raises
     ------
     PropensityModelError
-        If the fit does not converge, or a fitted probability reaches 0 or
-        1 (separation), where inverse weights are not defined.
+        If the information matrix is singular or the fit does not converge,
+        which is what separation produces (a coefficient grows without
+        bound). A fitted probability near 0 or 1 for some hospitals is not
+        an error in itself; ``truncated_inverse_weights`` refuses a zero
+        probability for a matched hospital.
     """
     x = np.column_stack([np.ones(len(design)), design])
     y = np.asarray(outcome, dtype=np.float64)
@@ -169,9 +172,6 @@ def fit_logistic(
             raise PropensityModelError("singular information matrix") from error
         beta = beta + step
         if np.max(np.abs(step)) < tol:
-            fitted = _sigmoid(x @ beta)
-            if fitted.min() <= 1e-12 or fitted.max() >= 1 - 1e-12:
-                raise PropensityModelError("fitted probabilities reach 0 or 1")
             return beta
     raise PropensityModelError(f"Newton's method did not converge in {max_iter} steps")
 
@@ -184,8 +184,17 @@ def predict_logistic(design: FloatArray, coef: FloatArray) -> FloatArray:
 def truncated_inverse_weights(
     probabilities: FloatArray, percentiles: tuple[float, float]
 ) -> FloatArray:
-    """Return 1 / p, clipped at the given percentiles of those same weights."""
-    weights = 1.0 / np.asarray(probabilities, dtype=np.float64)
+    """Return 1 / p, clipped at the given percentiles of those same weights.
+
+    Raises
+    ------
+    PropensityModelError
+        If a probability is zero, where the inverse weight is undefined.
+    """
+    probabilities = np.asarray(probabilities, dtype=np.float64)
+    if (probabilities <= 0).any():
+        raise PropensityModelError("a matched hospital has fitted probability 0")
+    weights = 1.0 / probabilities
     low, high = np.percentile(weights, percentiles)
     return np.clip(weights, low, high)
 

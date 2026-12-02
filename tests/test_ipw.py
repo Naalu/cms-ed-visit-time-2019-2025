@@ -107,6 +107,27 @@ def test_logistic_fit_refuses_separated_data() -> None:
         fit_logistic(x, y)
 
 
+def test_far_outlier_with_outcome_zero_does_not_stop_the_fit() -> None:
+    # A quadratic term sends one far, lost point's probability to about 0;
+    # the MLE still exists and the fit returns it.
+    rng = task_rng(0, "outlier")
+    core = rng.normal(0, 1.5, 300)
+    keep = rng.uniform(size=300) < 1 / (1 + np.exp(-(2 - core**2)))
+    x = np.concatenate([core, [8.0]])
+    y = np.concatenate([keep.astype(float), [0.0]])
+    design = np.column_stack([x, x**2])
+    coef = fit_logistic(design, y)
+    fitted = predict_logistic(design, coef)
+    assert fitted[-1] < 1e-6
+    full = np.column_stack([np.ones(301), design])
+    np.testing.assert_allclose(full.T @ (y - fitted), 0.0, atol=1e-7)
+
+
+def test_zero_probability_has_no_inverse_weight() -> None:
+    with pytest.raises(PropensityModelError):
+        truncated_inverse_weights(np.array([0.5, 0.0]), (1.0, 99.0))
+
+
 def test_truncated_inverse_weights_clip_at_the_weight_percentiles() -> None:
     probabilities = np.array([0.05, 0.25, 0.5, 0.5, 1.0])
     # Weights 20, 4, 2, 2, 1; the 0th and 50th percentiles are 1 and 2.
