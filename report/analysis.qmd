@@ -128,6 +128,7 @@ relative = matched["relative_change"].median()
 assert reading == "lies above the negligible band and overlaps the operational benchmark"
 assert bands_all[3] + bands_all[4] > 0.5 and low_tier < other_low
 assert threshold_reading(clustered.interval, config) == reading
+assert np.ptp(clustered.interval) > np.ptp(lead.interval)  # "widens"
 Markdown(
     f"**At the {primary.n:,} hospitals that reported CMS measure OP-18b in both "
     f"2019 and 2025, the typical hospital's median emergency-department visit for "
@@ -995,7 +996,7 @@ diff = mae_differences.set_index("comparison")
 cv_m1 = cv_table.set_index("model").loc["M1 persistence"]
 mae_state, mae_random = cv_m1["MAE (min) by state"], cv_m1["MAE (min) random"]
 rmse_state = cv_m1["RMSE (min) by state"]
-assert mae_state - mae_random < 1.0  # "raises ... only"
+assert 0 <= mae_state - mae_random < 1.0  # "raises ... only"
 corr_19_25 = matched["op18b_2019_min"].corr(matched["op18b_2025_min"])
 sd_ratio = matched["op18b_2025_min"].std() / matched["op18b_2019_min"].std()
 band_q = prediction_band_by_quintile(
@@ -1010,6 +1011,16 @@ calibration = {
 worst_decile_gap = {name: float(t["gap"].abs().max()) for name, t in calibration.items()}
 m1_gaps = calibration["M1 persistence"]["gap"]
 over_decile, under_decile = int(m1_gaps.idxmax()) + 1, int(m1_gaps.idxmin()) + 1
+assert m1_gaps.max() > 0 > m1_gaps.min()  # "over-predicts ... under-predicts"
+# R9's caption and alt text: M1's 10th-to-90th percentile residual band widens
+# from about 50 minutes in the lowest decile of prediction to about 100.
+m1_fitted = cv.predictions["M1 persistence"].to_numpy(dtype=float)
+m1_residual = pd.Series(cv.target - m1_fitted)
+m1_bins = pd.qcut(m1_fitted, 10, labels=False)
+m1_width = m1_residual.groupby(m1_bins).quantile(0.9) - m1_residual.groupby(
+    m1_bins
+).quantile(0.1)
+assert 40 < m1_width.iloc[0] < 60 and 90 < m1_width.iloc[-1] < 110
 b0_b1, b1_m1, m1_m2 = diff.iloc[0], diff.iloc[1], diff.iloc[2]
 assert b0_b1["lower"] > 10 and b1_m1["lower"] < 0 < b1_m1["upper"] and m1_m2["lower"] > 0
 assert slope_interval[0] < 1 < slope_interval[1]
