@@ -9,6 +9,7 @@ is formatted the same way.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -54,7 +55,14 @@ def display_table(
             formats[column] = "{:,.0f}"
         elif pd.api.types.is_float_dtype(frame[column]):
             formats[column] = f"{{:,.{decimals.get(column, 1)}f}}"
-    return frame.style.format(formats, na_rep=EN_DASH).hide(axis="index")
+    # Styler gives each table a random HTML id; deriving it from the content
+    # makes the rendered report byte-identical across renders of the same data.
+    table_id = hashlib.sha256(frame.to_csv().encode("utf-8")).hexdigest()[:10]
+    return (
+        frame.style.format(formats, na_rep=EN_DASH)
+        .hide(axis="index")
+        .set_uuid(table_id)
+    )
 
 
 def attrition_summary(attrition: pd.DataFrame) -> pd.DataFrame:

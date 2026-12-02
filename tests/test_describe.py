@@ -323,3 +323,11 @@ def test_display_table_hides_index_and_formats_numbers() -> None:
     assert "12.3%" in html
     assert "3.1" in html and "3.14" not in html
     assert '<th class="blank level0"' not in html  # index column is hidden
+
+
+def test_display_table_html_is_deterministic() -> None:
+    frame = pd.DataFrame({"n": [1, 2], "label": ["a", "b"]})
+    first = display_table(frame).to_html()
+    assert first == display_table(frame.copy()).to_html()
+    other = display_table(frame.assign(n=[1, 3])).to_html()
+    assert first != other
