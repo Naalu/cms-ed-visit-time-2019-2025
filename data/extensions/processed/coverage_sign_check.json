@@ -1,0 +1,10 @@
+{
+  "population": "P1: scores + U(-0.5, 0.5)",
+  "samples": 100000,
+  "stream": "coverage sign check",
+  "misses below": 2304,
+  "misses above": 2206,
+  "exact miss below": 0.022811055685627458,
+  "exact miss above": 0.022811055685627458,
+  "run time (s)": 4
+}

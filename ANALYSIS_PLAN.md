@@ -270,4 +270,8 @@ The primary estimate, its interval and its reading; the matched set; the thresho
 
    After merging, the smallest count of lost hospitals in any level is 23.
 
-2. **E3, exact sign-test coverage (an addition after the results).** The simulated coverage on the jittered population came out below 95% for both methods. The sign test's coverage on a finite population can be computed exactly from two binomial probabilities, so the extensions page reports it beside the simulation for both populations. The simulation and its reported results are unchanged.
+2. **E3, two checks added after the results.** The simulated coverage on the jittered population came out below 95% for both methods. The sign test's coverage on a finite population can be computed exactly from two binomial probabilities, so the extensions page reports it beside the simulation for both populations (95.44% on the jittered population). A fresh simulation of the sign test alone (100,000 samples, stream "coverage sign check", `python -m src.coverage --sign-check 100000`) agrees with the exact value. Before it, a quick scratch check of 20,000 samples, not committed, gave 95.2%. The pre-specified simulation and its reported results are unchanged.
+
+3. **E1, the specification-manual check was only partly done.** The plan promised to note any change to OP-18b's definition listed in CMS's specification manuals for 2018 to 2025. The page compares the measure's description in all five files and cites the measure steward's 2018 NQF submission (both from the graded report) and the CMS rule that removes OP-18 from 2028. The release notes of each manual version were not reviewed, and the page says so.
+
+4. **E2, one diagnostic added after the results.** The page recomputes the squared 2019 value's weighted imbalance without the one 1,344-minute lost hospital, to explain why weighting barely moves that term. No estimate changes.

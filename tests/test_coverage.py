@@ -15,6 +15,7 @@ from src.coverage import (
     jittered,
     paired_coverage,
     sign_test_exact_misses,
+    sign_test_simulated_misses,
     simulate_intervals,
     summarize_coverage,
 )
@@ -150,3 +151,23 @@ def test_exact_sign_test_coverage_is_at_least_nominal_without_ties() -> None:
     below, above = sign_test_exact_misses(population, 0.95)
     assert 1 - below - above >= 0.95
     assert below == pytest.approx(above, rel=1e-9)  # symmetric without ties
+
+
+def test_simulated_sign_test_misses_agree_with_the_interval_function() -> None:
+    from src.resample import order_statistic_interval
+
+    population = task_rng(4, "check").normal(0, 3, size=61).round()
+    median = float(np.median(population))
+    # Same draws, counted two ways: batched sort vs the interval function.
+    batched = sign_test_simulated_misses(
+        population, n_samples=300, level=0.95, rng=task_rng(4, "draws"), batch_size=7
+    )
+    rng = task_rng(4, "draws")
+    below = above = 0
+    for _ in range(300):
+        lower, upper = order_statistic_interval(
+            population[rng.integers(0, 61, 61)], 0.95
+        )
+        below += upper < median
+        above += lower > median
+    assert batched == (below, above)

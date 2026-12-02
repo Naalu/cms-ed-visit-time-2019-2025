@@ -42,6 +42,8 @@ from src.resample import (
 )
 
 METHODS = ("percentile bootstrap", "sign test")
+SIGN_CHECK_STREAM = "coverage sign check"
+"""Random stream for the post-results sign-test check (logged addition)."""
 POPULATIONS = ("P0: observed scores", "P1: scores + U(-0.5, 0.5)")
 
 
@@ -175,6 +177,40 @@ def sign_test_exact_misses(population: FloatArray, level: float) -> tuple[float,
     return miss_below, miss_above
 
 
+def sign_test_simulated_misses(
+    population: FloatArray,
+    *,
+    n_samples: int,
+    level: float,
+    rng: np.random.Generator,
+    batch_size: int = 500,
+) -> tuple[int, int]:
+    """Count sign-test misses below and above the median in fresh samples.
+
+    A check on ``sign_test_exact_misses`` added after E3's results (logged
+    in ANALYSIS_PLAN.md). It skips the bootstrap, so many samples are
+    cheap. Each sample is sorted and the interval read off at the same
+    order statistics ``order_statistic_interval`` uses.
+
+    Returns
+    -------
+    misses_below, misses_above
+    """
+    values = np.asarray(population, dtype=np.float64)
+    n = len(values)
+    median = float(np.median(values))
+    k = int(order_statistic_interval(np.arange(n, dtype=np.float64), level)[0]) + 1
+    below = above = 0
+    remaining = n_samples
+    while remaining > 0:
+        size = min(batch_size, remaining)
+        ordered = np.sort(values[rng.integers(0, n, size=(size, n))], axis=1)
+        below += int((ordered[:, n - k] < median).sum())
+        above += int((ordered[:, k - 1] > median).sum())
+        remaining -= size
+    return below, above
+
+
 def summarize_coverage(
     intervals: pd.DataFrame, truths: dict[str, float], level: float
 ) -> pd.DataFrame:
@@ -296,10 +332,45 @@ def main(argv: list[str] | None = None) -> None:
         default=ExtensionConfig().n_coverage_samples,
         help="simulated samples per population (the plan's value by default)",
     )
+    parser.add_argument(
+        "--sign-check",
+        type=int,
+        metavar="SAMPLES",
+        help=(
+            "instead of the plan's simulation, check the exact sign-test coverage "
+            "on the jittered population with this many samples (logged addition)"
+        ),
+    )
     args = parser.parse_args(argv)
     config = AnalysisConfig()
     extension = ExtensionConfig(n_coverage_samples=args.samples)
     table = pd.read_csv(config.processed_dir / "analysis.csv", dtype={"ccn": str})
+    if args.sign_check:
+        population = jittered(table["change_min"].to_numpy(), config.seed)
+        start = time.perf_counter()
+        below, above = sign_test_simulated_misses(
+            population,
+            n_samples=args.sign_check,
+            level=config.ci_level,
+            rng=task_rng(config.seed, SIGN_CHECK_STREAM),
+        )
+        exact_below, exact_above = sign_test_exact_misses(population, config.ci_level)
+        note = {
+            "population": POPULATIONS[1],
+            "samples": args.sign_check,
+            "stream": SIGN_CHECK_STREAM,
+            "misses below": below,
+            "misses above": above,
+            "exact miss below": exact_below,
+            "exact miss above": exact_above,
+            "run time (s)": round(time.perf_counter() - start),
+        }
+        path = extension.processed_dir / "coverage_sign_check.json"
+        with path.open("w", encoding="utf-8", newline="\n") as handle:
+            json.dump(note, handle, indent=2)
+            handle.write("\n")
+        print(json.dumps(note, indent=2))
+        return
     run = run_coverage(table["change_min"].to_numpy(), config, extension)
     run.write(
         extension.processed_dir,
