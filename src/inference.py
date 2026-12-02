@@ -1,4 +1,4 @@
-"""The pre-specified analyses from ANALYSIS_PLAN.md, built on ``resample``.
+"""The pre-specified analyses from ANALYSIS_PLAN.md, built on src.resample.
 
 ``resample`` knows nothing about hospitals; this module knows which
 hospitals enter each analysis, which random stream each analysis uses,

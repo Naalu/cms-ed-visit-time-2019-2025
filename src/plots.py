@@ -530,12 +530,17 @@ def _dot_interval_rows(
 
 
 def plot_change_by_tier(
-    subgroups: Sequence[SubgroupResult], config: AnalysisConfig, theme: Theme
+    subgroups: Sequence[SubgroupResult],
+    config: AnalysisConfig,
+    theme: Theme,
+    *,
+    title: str = "Median change in treated-and-released ED time",
 ) -> Figure:
     """Draw result R3 (communication figure): median change with 95% intervals.
 
     One row for all matched hospitals, then one per 2018 volume tier, set
-    against the negligible band and the operational benchmark.
+    against the negligible band and the operational benchmark. ``title``
+    should state the finding; the report builds it from the results.
     """
     labels = [f"{g.label} (n={g.result.n:,})" for g in subgroups]
     estimates = [g.result.median.estimate for g in subgroups]
@@ -551,10 +556,7 @@ def plot_change_by_tier(
         axis.set_xlim(-config.negligible_threshold_min - 2, upper + 14)
         _band_labels(axis, config, theme)
         axis.set_xlabel(f"Median change in OP-18b, 2025 {MINUS} 2019 (minutes)")
-        axis.set_title(
-            "The typical hospital's treated-and-released visit got longer",
-            pad=22,
-        )
+        axis.set_title(title, pad=22)
     return figure
 
 
