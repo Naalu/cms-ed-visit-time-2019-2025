@@ -106,26 +106,31 @@ low_tier = matched.loc[matched["tier_2018"].eq("low"), "change_min"].median()
 other_tiers = matched.loc[
     matched["tier_2018"].isin(["medium", "high", "very high"]), "change_min"
 ].median()
-pre = {row.row: row.result.lead for row in sensitivity}["B (all)"]
+pre = {row.row: row.result.median for row in sensitivity}["B (all)"]
+relative = matched["relative_change"].median()
 assert reading == "above the negligible band and overlapping the operational benchmark"
 assert bands_all[3] + bands_all[4] > 0.5 and low_tier < other_tiers
 Markdown(
-    f"Among the {primary.n:,} hospitals that reported CMS measure OP-18b for both "
+    f"**At the {primary.n:,} hospitals that reported CMS measure OP-18b in both "
     f"2019 and 2025, the typical hospital's median emergency-department visit for "
-    f"patients treated and sent home was **{lead.estimate:.1f} minutes longer in "
-    f"2025** (95% interval {lead.interval[0]:.1f} to {lead.interval[1]:.1f}). That "
-    f"is well past the {config.negligible_threshold_min:g}-minute change treated "
-    f"here as negligible and right at the {config.operational_threshold_min:g}-"
-    f"minute benchmark for a meaningful operational change. The shift was broad: "
-    f"{bands_all[3] + bands_all[4]:.1%} of hospitals got slower by more than "
-    f"{config.negligible_threshold_min:g} minutes, and low-volume EDs changed "
-    f"least (median {low_tier:.1f} minutes, against {other_tiers:.1f} for the "
-    f"other tiers). The same pipeline applied to the single year from 2018 to "
-    f"2019 finds a change of {pre.estimate:.1f} minutes, so the method does not "
-    f"manufacture large changes, but two time points cannot say whether the "
-    f"2019 to 2025 change came gradually or all at once. These are hospitals that kept reporting, the estimate says nothing "
-    f"about why times changed, and the measure leaves out admitted patients and "
-    f"the boarding that affects them."
+    f"patients treated and sent home was {lead.estimate:.1f} minutes longer in "
+    f"2025 (95% interval {lead.interval[0]:.1f} to {lead.interval[1]:.1f}).**\n\n"
+    f"- **Size.** About {relative:.1%} of the hospital's 2019 time (median "
+    f"relative change). That is well past the {config.negligible_threshold_min:g}"
+    f"-minute change treated here as negligible and right at the "
+    f"{config.operational_threshold_min:g}-minute benchmark for a meaningful "
+    f"operational change.\n"
+    f"- **Breadth.** {bands_all[3] + bands_all[4]:.1%} of hospitals got slower by "
+    f"more than {config.negligible_threshold_min:g} minutes. Low-volume EDs "
+    f"changed least (median {low_tier:.1f} minutes, against {other_tiers:.1f} for "
+    f"the other volume tiers).\n"
+    f"- **Check.** The same pipeline applied to the single year from 2018 to 2019 "
+    f"gives {pre.estimate:.1f} minutes, so it does not manufacture large changes. "
+    f"Two time points cannot say whether the change came gradually or all at "
+    f"once.\n"
+    f"- **Limits.** These are hospitals that kept reporting; the data say nothing "
+    f"about why times changed; and OP-18b leaves out admitted patients and the "
+    f"boarding that affects them."
 )
 ```
 :::
@@ -155,7 +160,7 @@ save_figure(plot_estimand_schematic(theme), config.figures_dir / "p3_estimand.pn
 A change can be real without mattering. Two thresholds were fixed in the plan before any change score was computed, and the conclusion states where the interval falls relative to both.
 
 - **±5 minutes, negligible.** About 4% of the 2018–19 hospital median. There is no established minimal important difference for ED length of stay, so this is a judgment: a change this small is within what a hospital would not notice.
-- **15 minutes, operational benchmark.** The conservative end of the pooled effect of physician-in-triage, a common ED flow intervention: −21.9 minutes (95% CI −28.4 to −15.4; [Devia Jaramillo et al., *BMC Emergency Medicine* 2025;25:25](https://pmc.ncbi.nlm.nih.gov/articles/PMC11841229/)). It is also within the range of risk-adjusted structural differences in OP-18b between hospitals ([Sun et al., *Annals of Emergency Medicine* 2016;67:509–516](https://pmc.ncbi.nlm.nih.gov/articles/PMC4690810/); for example, +14.4 minutes for teaching hospitals and +21.9 for the highest admission-volume quartile). A 15-minute change is about what a hospital could expect to win or lose through a deliberate change in how its ED runs.
+- **15 minutes, operational benchmark.** The conservative end of the pooled effect of physician-in-triage, a common ED flow intervention, on total ED length of stay for all patients: −21.9 minutes (95% CI −28.4 to −15.4; [Devia Jaramillo et al., *BMC Emergency Medicine* 2025;25:25](https://pmc.ncbi.nlm.nih.gov/articles/PMC11841229/)). It is also within the range of risk-adjusted structural differences in OP-18b between hospitals ([Sun et al., *Annals of Emergency Medicine* 2016;67:509–516](https://pmc.ncbi.nlm.nih.gov/articles/PMC4690810/); for example, +14.4 minutes for teaching hospitals and +21.9 for the highest admission-volume quartile, from 2012 data). A 15-minute change is about what a hospital could expect to win or lose through a deliberate change in how its ED runs.
 
 ## What OP-18b measures
 
@@ -218,12 +223,13 @@ The full list of limitations is in @sec-limitations.
 ```{mermaid}
 %%| label: fig-pipeline
 %%| fig-cap: "Process P1: how the public CMS files become the analysis table."
-flowchart LR
+flowchart TB
     A["CMS archive zips<br/>(4 releases)"] -->|"src/acquire.py<br/>verify windows + SHA-256"| B["data/raw/<br/>row extracts + manifest.json"]
     B -->|"src/clean.py<br/>parse CCN, scores,<br/>footnotes, tiers"| C[("SQLite<br/>(in memory)")]
     C -->|"sql/02_pivot_join.sql"| D["One row per hospital"]
     C -->|"sql/03_attrition.sql"| E["Attrition table"]
     D -->|"src/validate.py"| F["Matched pairs<br/>(analysis set)"]
+    E -->|"reconciled in validate"| F
     F --> G["Bootstrap, permutation,<br/>prediction"]
     G --> H["Report + figures"]
 ```
@@ -507,14 +513,17 @@ Markdown(
     f"(Q1 = {signed(change_row['Q1'], 1)}), while a quarter were slower by "
     f"{change_row['Q3']:.1f} minutes or more (Q3). The mean change "
     f"({change_row['mean']:.1f}) sits above the median because the right tail is "
-    f"longer: more hospitals got much slower than got much faster."
+    f"longer: more hospitals got much slower than got much faster. Relative to "
+    f"its own 2019 time, the typical hospital's change was "
+    f"{matched['relative_change'].median():.1%} (median of $d_i$ divided by the "
+    f"2019 value, reported as a descriptive figure only, as the plan specifies)."
 )
 ```
 
 ```{python}
 #| label: fig-change-histogram
 #| fig-cap: "Result R1 (exploratory plot 1): each hospital's change in OP-18b, in 5-minute bins. Zero is a bin edge. The grey band marks changes of 5 minutes or less either way; the dashed lines mark 15 minutes."
-#| fig-alt: "Histogram of the change in minutes for each matched hospital. The distribution is centred about 15 minutes above zero, with most hospitals slower in 2025 and a longer tail to the right."
+#| fig-alt: "Histogram of the change in minutes for each matched hospital. The distribution is centered about 15 minutes above zero, with most hospitals slower in 2025 and a longer tail to the right."
 save_figure(
     plot_change_histogram(matched["change_min"], config, theme),
     config.figures_dir / "r1_change_histogram.png",
@@ -583,7 +592,8 @@ Markdown(
     f"other three tiers. Most critical access hospitals "
     f"({cah_low_share:.1%}) are in the low tier, and their median change was {by_access[True]:.1f} minutes against "
     f"{by_access[False]:.1f} for other hospitals, so volume and hospital type "
-    f"cannot be separated in these data. Where a hospital started barely "
+    f"cannot be fully separated in these data (row A in @sec-sensitivity "
+    f"goes part of the way). Where a hospital started barely "
     f"predicts how much it changed: the correlation between the 2019 value and "
     f"the change is {corr_level_change:.2f}."
 )
@@ -597,7 +607,7 @@ Markdown(
 #| label: fig-change-by-tier
 #| fig-cap: "Result R3 (communication figure): median change in OP-18b with 95% bootstrap intervals, for all matched hospitals and by 2018 volume tier. The grey band is the negligible range (±5 minutes); the dashed line is the 15-minute operational benchmark. The top row is the pre-specified estimate; tier rows are exploratory."
 #| fig-alt: "Dot-and-interval chart. All matched hospitals: plus 15.0 minutes, interval 14 to 16, sitting on the 15-minute line. Low tier: plus 10. Medium, high and very high tiers: about plus 19 to plus 21, all to the right of the 15-minute line. No interval reaches the negligible band."
-subgroups = tier_subgroups(matched, config)
+subgroups = tier_subgroups(matched, config, primary)
 save_figure(
     plot_change_by_tier(
         subgroups,
@@ -622,15 +632,22 @@ The analyses run in the setup cell at the top of the report (`primary_analysis`,
 
 **Unit.** The resampling unit is the hospital, because the hospital is the unit the question is about and the unit that was sampled into the data. Each hospital's two years are always drawn together: $d_i$ already holds both, so resampling $d_i$ resamples pairs. Resampling the 2019 and 2025 values separately would throw away the pairing, which is what makes the change estimate precise (the two years correlate at `{python} f"{matched['op18b_2019_min'].corr(matched['op18b_2025_min']):.2f}"`).
 
-**What the interval covers.** Between-hospital variation only; see @sec-coverage.
+**Coverage.** The interval reflects between-hospital variation only; see @sec-coverage.
 
 ```{python}
 #| label: tbl-primary
-#| tbl-cap: "Primary result: paired bootstrap of median(d) and mean(d) on the same resamples (minutes). 'MCSE of SE' is the Monte Carlo SE of the bootstrap SE from 10 batches of 1,000; 'reproduced' counts batches whose own interval has the same endpoint."
-display_table(
-    pd.concat([primary.median.to_frame(), primary.mean.to_frame()], ignore_index=True),
-    decimals={"bootstrap SE": 2, "MCSE of SE": 3},
+#| tbl-cap: "Primary result: paired bootstrap of median(d) and mean(d) on the same resamples (minutes). 'MCSE of SE' is the Monte Carlo SE of the bootstrap SE from 10 batches of 1,000. For the median, 'reproduced' counts batches whose own interval has the same endpoint; for the mean, whose endpoints are continuous, the cells give each endpoint's Monte Carlo SE instead."
+primary_table = pd.concat(
+    [primary.median.to_frame(), primary.mean.to_frame()], ignore_index=True
 )
+# Counting reproduced endpoints only makes sense on the median's lattice; the
+# mean's endpoints are continuous, so its row shows endpoint Monte Carlo SEs.
+mean_endpoint_mcse = primary.mean.monte_carlo.endpoint_mcse
+primary_table.loc[1, ["lower endpoint reproduced", "upper endpoint reproduced"]] = [
+    f"MCSE {mean_endpoint_mcse[0]:.2f}",
+    f"MCSE {mean_endpoint_mcse[1]:.2f}",
+]
+display_table(primary_table, decimals={"bootstrap SE": 2, "MCSE of SE": 3})
 ```
 
 ```{python}
@@ -676,8 +693,8 @@ Markdown(
 
 ```{python}
 #| label: fig-bootstrap
-#| fig-cap: "Result R4: bootstrap distributions of median(d) (top, 0.5-minute bins centred on the half-minute lattice) and mean(d) (bottom, 0.1-minute bins), from the same 10,000 resamples. Dashed lines are the 95% interval endpoints."
-#| fig-alt: "Two histograms on a shared axis. The bootstrap medians fall on a handful of half-minute values between 13 and 16, most at 15. The bootstrap means form a smooth bell shape centred near 16.4."
+#| fig-cap: "Result R4: bootstrap distributions of median(d) (top, 0.5-minute bins centered on the half-minute lattice) and mean(d) (bottom, 0.1-minute bins), from the same 10,000 resamples. Dashed lines are the 95% interval endpoints."
+#| fig-alt: "Two histograms on a shared axis. The bootstrap medians fall on a handful of half-minute values between 13 and 16, most at 15. The bootstrap means form a smooth bell shape centered near 16.4."
 save_figure(
     plot_bootstrap_distribution(primary, theme),
     config.figures_dir / "r4_bootstrap_distribution.png",
@@ -715,6 +732,9 @@ The plan pre-specified one comparison: $T$ = median change in very-high-volume E
 boot_t, test_t = contrast.interval, contrast.test
 p_text = "p < 0.0001" if test_t.p_value < 1e-4 else f"p = {test_t.p_value:.4f}"
 assert test_t.n_extreme == 0  # the sentence says "none of"
+tier_changes = matched.groupby("tier_2018")["change_min"]
+iqr_by_tier = tier_changes.quantile(0.75) - tier_changes.quantile(0.25)
+iqr_low, iqr_high = iqr_by_tier["low"], iqr_by_tier["very high"]
 assert boot_t.interval[0] > 0
 Markdown(
     f"The contrast uses {contrast.n_high:,} very-high-volume and "
@@ -734,7 +754,7 @@ Markdown(
 
 ```{python}
 #| label: fig-permutation
-#| fig-cap: "Result R5: the permutation null distribution of T (top) and the bootstrap distribution of T (bottom), in 0.5-minute bins. The null is centred at zero; the bootstrap is centred on the observed T."
+#| fig-cap: "Result R5: the permutation null distribution of T (top) and the bootstrap distribution of T (bottom), in 0.5-minute bins. The null is centered at zero; the bootstrap is centered on the observed T."
 #| fig-alt: "Two histograms on a shared axis. Top: shuffled-label values of T cluster between minus 5 and plus 6, far from the observed value of 11. Bottom: bootstrap values of T cluster between 7 and 15, around 11."
 save_figure(
     plot_permutation_and_bootstrap(contrast, theme),
@@ -742,67 +762,59 @@ save_figure(
 );
 ```
 
-**Why the two distributions sit in different places.** The permutation test builds the world where tier does not matter: it pools the two tiers' changes and deals them out again at random, so any difference between the shuffled groups is chance, and $T^*$ centres on zero. The bootstrap keeps each tier's own changes and asks how much $T$ would vary in another sample of hospitals like these, so it centres near the observed $T$. The test answers "could a difference this large be chance?"; the interval answers "how large is the difference?".
+**Why the two distributions sit in different places.** The permutation test builds the world where tier does not matter: it pools the two tiers' changes and deals them out again at random, so any difference between the shuffled groups is chance, and $T^*$ centers on zero. The bootstrap keeps each tier's own changes and asks how much $T$ would vary in another sample of hospitals like these, so it centers near the observed $T$. The test answers "could a difference this large be chance?"; the interval answers "how large is the difference?".
 
-**What the test does and does not show.** Under its null, that the two tiers have identical distributions of change, the test is valid and its Type I error is at most α. That null is broader than "equal medians". Low-volume tiers hold more critical access hospitals and smaller chart samples, so their changes are noisier, and a small p could reflect a difference in spread as well as in location. The claim about medians therefore rests on the bootstrap interval, which is reported first. Hospitals in the same state share payers, policy and labour markets, which weakens exchangeability; the p-value should be read as strong evidence of a difference, not as an exact error rate.
+**What the test does and does not show.** Under its null, that the two tiers have identical distributions of change, the test is valid and its Type I error is at most α. That null is broader than "equal medians". `{python} f"The two tiers differ in spread too: the interquartile range of the change is {iqr_low:.1f} minutes in the low tier and {iqr_high:.1f} in the very-high tier,"` so a small p could reflect a difference in spread as well as in location. The claim about medians therefore rests on the bootstrap interval, which is reported first. Hospitals in the same state share payers, policy and labor markets, which weakens exchangeability; the p-value should be read as strong evidence of a difference, not as an exact error rate.
 
 ## What the interval covers {#sec-coverage}
 
 The bootstrap interval reflects one source of uncertainty: which hospitals happen to be in the matched set, treating them as a sample from the process that generated hospital-level changes. It does not reflect:
 
-- **Chart sampling within a hospital.** Each OP-18b value is itself a median over a sample of abstracted charts, and that sampling error is not resampled. It adds noise to each $d_i$ but, unless it changed between years, not bias.
+- **Chart sampling within a hospital.** Each OP-18b value is itself a median over a sample of abstracted charts, and that sampling error is not resampled. It adds noise to each $d_i$, and little bias unless the sampling rules changed between years.
 - **Shocks common to every hospital.** A national change in coding or abstraction guidance would shift every hospital together and is invisible to resampling.
 - **Selection into the matched set.** @sec-limitations and Section 2 describe who left and who joined; the interval says nothing about them.
 - **Clustering.** Hospitals in the same state or health system are not independent. Resampling hospitals, not states, may make the interval somewhat too narrow.
 
-## Sensitivity analyses
+## Sensitivity analyses {#sec-sensitivity}
 
 ```{python}
 #| label: tbl-sensitivity
-#| tbl-cap: "Sensitivity rows from the plan. Row A changes the tier contrast; rows B to D recompute the change estimate on another set of hospitals. Where the median's bootstrap distribution has fewer than five distinct values, the mean leads (plan rule) and is shown."
+#| tbl-cap: "Sensitivity rows from the plan, with 95% bootstrap intervals (minutes). Rows B to D recompute the change on another set of hospitals; rows B cover the one year from 2018 to 2019, the others the six years from 2019 to 2025. T and row A are the tier contrast, a difference of medians."
+def change_row(code: str, hospitals_text: str, result) -> dict[str, object]:
+    return {
+        "row": code,
+        "hospitals": hospitals_text,
+        "n": result.n,
+        "median change": interval_text(result.median.estimate, result.median.interval),
+        "mean change": interval_text(result.mean.estimate, result.mean.interval),
+    }
+
+
+def contrast_row(code: str, hospitals_text: str, result) -> dict[str, object]:
+    return {
+        "row": code,
+        "hospitals": hospitals_text,
+        "n": result.n_high + result.n_low,
+        "median change": interval_text(result.interval.estimate, result.interval.interval),
+        "mean change": EN_DASH,
+    }
+
+
 sensitivity_table = pd.DataFrame(
     [
-        {
-            "row": "primary",
-            "hospitals": "matched, 2019 to 2025",
-            "n": primary.n,
-            "statistic": primary.lead.name,
-            "estimate (95% interval)": interval_text(primary.lead.estimate, primary.lead.interval),
-        },
-        *[
-            {
-                "row": row.row,
-                "hospitals": row.description,
-                "n": row.result.n,
-                "statistic": row.result.lead.name,
-                "estimate (95% interval)": interval_text(
-                    row.result.lead.estimate, row.result.lead.interval
-                ),
-            }
-            for row in sensitivity
-        ],
-        {
-            "row": "T",
-            "hospitals": f"very high ({contrast.n_high:,}) vs low ({contrast.n_low:,})",
-            "n": contrast.n_high + contrast.n_low,
-            "statistic": "T",
-            "estimate (95% interval)": interval_text(
-                contrast.interval.estimate, contrast.interval.interval
-            ),
-        },
-        {
-            "row": "A",
-            "hospitals": (
-                f"T without critical access: very high ({contrast_without_cah.n_high:,}) "
-                f"vs low ({contrast_without_cah.n_low:,})"
-            ),
-            "n": contrast_without_cah.n_high + contrast_without_cah.n_low,
-            "statistic": "T",
-            "estimate (95% interval)": interval_text(
-                contrast_without_cah.interval.estimate,
-                contrast_without_cah.interval.interval,
-            ),
-        },
+        change_row("primary", "matched, 2019 to 2025", primary),
+        *[change_row(row.row, row.description, row.result) for row in sensitivity],
+        contrast_row(
+            "T",
+            f"very high ({contrast.n_high:,}) vs low ({contrast.n_low:,})",
+            contrast,
+        ),
+        contrast_row(
+            "A",
+            f"T without critical access: very high ({contrast_without_cah.n_high:,}) "
+            f"vs low ({contrast_without_cah.n_low:,})",
+            contrast_without_cah,
+        ),
     ]
 )
 display_table(sensitivity_table)
@@ -810,7 +822,7 @@ display_table(sensitivity_table)
 
 ```{python}
 #| label: fig-sensitivity
-#| fig-cap: "Result R6: the change estimate under each sensitivity row (top) and the tier contrast with and without critical access hospitals (bottom), with 95% bootstrap intervals. B: 2018 to 2019 for all hospitals usable in both years, and for the matched set; C: no footnote 3 in either year; D: at least 100 charts in both years; A: T without critical access hospitals. '(mean)' marks rows where the plan's lumpiness rule makes the mean lead."
+#| fig-cap: "Result R6: the change estimate under each sensitivity row (top) and the tier contrast with and without critical access hospitals (bottom), with 95% bootstrap intervals. B: 2018 to 2019 for all hospitals usable in both years, and for the matched set; C: no footnote 3 in either year; D: at least 100 charts in both years; A: T without critical access hospitals. All rows show medians."
 #| fig-alt: "Forest plot. The primary estimate and rows C and D all sit near plus 15 minutes. Both pre-period rows B sit near plus 2 minutes, inside the negligible band. The tier contrast is plus 11 overall and plus 8 without critical access hospitals; both intervals exclude zero."
 save_figure(
     plot_sensitivity(primary, sensitivity, contrast, contrast_without_cah, config, theme),
@@ -822,13 +834,12 @@ save_figure(
 #| label: sensitivity-sentence
 #| echo: false
 rows = {row.row: row.result for row in sensitivity}
-pre_all, pre_matched = rows["B (all)"].lead, rows["B (matched)"].lead
+pre_all, pre_matched = rows["B (all)"].median, rows["B (matched)"].median
 test_a = contrast_without_cah.test
 p_text_a = "p < 0.0001" if test_a.p_value < 1e-4 else f"p = {test_a.p_value:.4f}"
 for pre in (pre_all, pre_matched):
     assert -config.negligible_threshold_min < pre.interval[0]
     assert pre.interval[1] < config.negligible_threshold_min
-assert not rows["B (all)"].median_leads and not rows["B (matched)"].median_leads
 a_interval = contrast_without_cah.interval
 assert 0 < a_interval.interval[0] and a_interval.estimate < contrast.interval.estimate
 Markdown(
@@ -844,13 +855,13 @@ Markdown(
     f"{pre_all.estimate:.1f} minutes a year for the six years from 2019 to 2025 "
     f"would add up to about {6 * pre_all.estimate:.0f} minutes, most of the "
     f"observed change, and with only two time points the data cannot tell a "
-    f"steady drift from a shift. The pre-period "
-    f"medians take only {rows['B (all)'].median.n_distinct} distinct bootstrap "
-    f"values, so by the plan's rule the mean leads for these rows.\n\n"
+    f"steady drift from a shift. The pre-period mean changes "
+    f"({rows['B (all)'].mean.estimate:.1f} and "
+    f"{rows['B (matched)'].mean.estimate:.1f} minutes) agree with the medians.\n\n"
     f"**Rows C and D.** Dropping hospitals with a shortened collection period "
     f"(C, n = {rows['C'].n:,}) or with fewer than 100 charts in either year "
     f"(D, n = {rows['D'].n:,}) leaves the estimate at "
-    f"{rows['C'].lead.estimate:.1f} and {rows['D'].lead.estimate:.1f} minutes.\n\n"
+    f"{rows['C'].median.estimate:.1f} and {rows['D'].median.estimate:.1f} minutes.\n\n"
     f"**Row A.** Without critical access hospitals, the very-high vs low contrast "
     f"shrinks to {contrast_without_cah.interval.estimate:.1f} minutes "
     f"({contrast_without_cah.interval.interval[0]:.1f} to "
@@ -867,7 +878,7 @@ Markdown(
 | Hospital-level change score $d_i$, paired | Compare the two years' distributions as independent samples | Each hospital is its own control, which removes stable differences between hospitals; the years correlate strongly, so pairing narrows the interval a lot | Only hospitals with both years count (Section 2) |
 | median(d) as the estimand, mean beside it | Mean of $d$; Hodges–Lehmann estimator; trimmed mean | The median is the "typical hospital" the question asks about and is not moved by a few extreme changes (@tbl-largest-changes). Hodges–Lehmann estimates the median of pairwise averages, a different quantity, and its interval assumes symmetry | Half-minute lattice makes the bootstrap lumpy; handled by the pre-specified lead rule and the "reproduced in k of 10 batches" summary |
 | Nonparametric percentile bootstrap, B = 10,000 | Sign-test (order statistic) interval for the median; normal approximation with a density estimate; BCa | No distributional assumption; the same machinery gives the mean, subgroups and the contrast; the percentile interval respects the lattice. The sign-test interval is also valid and is reported as a cross-check (@sec-bootstrap), but it does not extend to the two-group contrast | Covers between-hospital variation only (@sec-coverage); BCa's acceleration estimate is unstable on a lattice |
-| Permutation test for the one contrast, with a bootstrap interval reported first | Mann–Whitney test; two-sample t-test; Mood's median test | Exact under exchangeability with no distributional assumption, uses the same statistic as the interval, and the +1 correction keeps it valid at finite B. Mann–Whitney tests a stochastic-ordering shift, not a difference in medians | The null is "identical distributions", so p alone cannot separate spread from location; the interval carries the claim about medians |
+| Permutation test for the one contrast, with a bootstrap interval reported first | Mann–Whitney test; two-sample t-test; Mood's median test | Valid under exchangeability with no distributional assumption, uses the same statistic as the interval, and the +1 correction keeps it valid at finite B. Mann–Whitney tests a stochastic-ordering shift, not a difference in medians | The null is "identical distributions", so p alone cannot separate spread from location; the interval carries the claim about medians |
 | Pre-specified thresholds (5 and 15 minutes) | Statistical significance alone | With 3,787 hospitals almost any change is "significant"; the question is whether it matters operationally | The 15-minute benchmark is a judgment, grounded in the plan's citations |
 | One pre-specified contrast, other comparisons as intervals only | Test every subgroup | Avoids a garden of forking paths; tier rows in @fig-change-by-tier are exploratory | Interesting subgroup differences are not tested |
 
@@ -937,7 +948,7 @@ The test suite (`uv run pytest`) checks the statistics against known answers and
 - **The measure itself may have shifted.** The exclusions predate 2019, but abstraction guidance and sampling rules change between versions of the CMS specification manual, and a change that moved every hospital at once would look like a real change here.
 - **Each score is a sample.** OP-18b is a median over a sample of abstracted charts. That sampling error is not resampled; it adds noise to each change score.
 
-**What the interval covers**
+**What the interval leaves out**
 
 - **Between-hospital variation only** (@sec-coverage). It ignores chart sampling, shocks common to all hospitals, selection, and clustering within states and health systems, so it is likely somewhat too narrow.
 - **The interval sits on a lattice.** Medians of whole minutes move in half-minute steps, so the endpoints are coarse; the mean and the sign-test interval are reported beside it.
