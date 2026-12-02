@@ -62,6 +62,8 @@ from src.plots import (
     plot_change_by_tier,
     plot_change_histogram,
     plot_estimand_schematic,
+    plot_calibration,
+    plot_cv_folds,
     plot_mae_differences,
     plot_paired_scatter,
     plot_persistence,
@@ -954,7 +956,7 @@ with_2018 = matched.dropna(subset=["op18b_2018_min"])
 reliability = with_2018["op18b_2018_min"].corr(with_2018["op18b_2019_min"])
 ```
 
-**Models.** B0 predicts every hospital at the training median (no history). B1 adds the training median change to the hospital's 2019 value (persistence with slope 1). M1 fits $a + b \cdot$ 2019 by least squares. M2 adds the 2018 value (missing values filled with the training mean, plus an indicator), 2018 tier indicators and a critical access indicator. **Evaluation.** Five folds with whole states held out together, so a model is always tested on states it was not fitted to; out-of-fold errors are pooled. Ordinary random folds are run once for comparison.
+**Models.** B0 predicts every hospital at the training median (no history). B1 adds the training median change to the hospital's 2019 value (persistence with slope 1). M1 fits $a + b \cdot$ 2019 by least squares. M2 adds the 2018 value (missing values filled with the training mean, plus an indicator), 2018 tier indicators and a critical access indicator. **Evaluation.** Five folds with whole states held out together, so a model is always tested on states it was not fitted to (@fig-cv-folds in the appendix shows the folds); out-of-fold errors are pooled. Ordinary random folds are run once for comparison.
 
 ```{python}
 #| label: tbl-cv
@@ -982,6 +984,12 @@ band_q = prediction_band_by_quintile(
     cv, "M1 persistence", features["op18b_2019_min"], config.prediction_interval_level
 )
 assert band_q["width (min)"].iloc[-1] > band_q["width (min)"].iloc[0]
+# Largest gap between a decile's mean prediction and its mean observed value.
+worst_decile_gap = {}
+for name in ("M1 persistence", "M2 history and context"):
+    deciles = pd.qcut(cv.predictions[name], 10, labels=False)
+    gaps = (cv.predictions[name] - cv.target).groupby(deciles).mean().abs()
+    worst_decile_gap[name] = float(gaps.max())
 b0_b1, b1_m1, m1_m2 = diff.iloc[0], diff.iloc[1], diff.iloc[2]
 assert b0_b1["lower"] > 10 and b1_m1["lower"] < 0 < b1_m1["upper"] and m1_m2["lower"] > 0
 assert slope_interval[0] < 1 < slope_interval[1]
@@ -1018,7 +1026,11 @@ Markdown(
     f"(a corrected slope of about {slope / reliability:.2f}). M2's condition number "
     f"on centered and scaled columns is {m2.condition_number_:.1f}, low enough "
     f"that its fit is stable, though its individual coefficients (the 2018 one "
-    f"in particular, biased by the mean fill) are not interpreted."
+    f"in particular, biased by the mean fill) are not interpreted. Across "
+    f"deciles of their predictions, the mean prediction is within "
+    f"{worst_decile_gap['M1 persistence']:.1f} minutes of the mean observed "
+    f"value for M1 and {worst_decile_gap['M2 history and context']:.1f} for M2 "
+    f"(@fig-calibration in the appendix)."
 )
 ```
 
@@ -1104,6 +1116,28 @@ The test suite (`uv run pytest`) checks the statistics against known answers and
 ## How this project was built
 
 I built this project with Claude, Anthropic's AI assistant, used as an agent with file, shell, and web access. Claude carried out much of the hands-on work: researching candidate datasets, drafting the analysis plan, writing code, tests, and figures, and drafting the report text. I set the direction and made the decisions: the scope and question, the practical thresholds, the analysis plan (fixed before any results were computed), and the project's working standards. Claude also ran independent AI reviews of the code and report at several checkpoints, which caught and helped correct several errors. I reviewed all code, documentation, and the report before pushing to GitHub, and I am responsible for the submission. The commits are under my name, and the history was produced over a few long working sessions.
+
+```{python}
+#| label: fig-cv-folds
+#| fig-cap: "Process P5: the five cross-validation folds. Each panel is a tile map with one equal square per state; the dark states are that fold's test set, and the light states train the models. Whole states are held out together, so every prediction is for a state the model has not seen."
+#| fig-alt: "Five small tile maps of U.S. states. In each, a different set of about ten states is dark. Every state is dark in exactly one panel."
+save_figure(plot_cv_folds(features["state"], state_folds, theme), config.figures_dir / "p5_cv_folds.png");
+```
+
+```{python}
+#| label: fig-calibration
+#| fig-cap: "Result R9: left, calibration by decile of each model's out-of-fold prediction (points on the dashed line mean predictions are right on average). Right, M1's out-of-fold residuals against its predictions, with the median (solid) and the 10th and 90th percentiles (dashed) within each decile. The spread widens as predicted times get longer."
+#| fig-alt: "Left: two lines of ten points each, close to the 45-degree line from about 100 to 240 minutes. Right: a cloud of residuals centered on zero whose 10th-to-90th percentile band widens from about 50 minutes at short predicted times to about 100 at long ones."
+save_figure(
+    plot_calibration(
+        cv.predictions[["M1 persistence", "M2 history and context"]],
+        cv.target,
+        theme,
+        model_for_residuals="M1 persistence",
+    ),
+    config.figures_dir / "r9_calibration.png",
+);
+```
 
 ```{python}
 #| label: tbl-attrition-detail
