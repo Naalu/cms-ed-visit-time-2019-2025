@@ -31,7 +31,7 @@ render = [
 [tool.uv]
 # Analysis project, not an installable package. The report imports
 # `from src.<module> import ...` with Quarto's `execute-dir: project`, the
-# course convention; see DESIGN.md ("Why src/ is not an installed package").
+# course convention; see DESIGN.md ("Why the code is not an installed package").
 package = false
 
 [tool.ruff]

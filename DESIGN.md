@@ -16,10 +16,12 @@ CMS archive zips ─ acquire ─▶ data/raw/*.csv + manifest.json
                      │                         │
                      └──── validate (named checks; render stops on failure)
                                    │
-                    describe · inference (resample) · plots
+          describe · inference (resample) · predict · plots
                                    │
                           report/analysis.qmd ─▶ docs/report/analysis.html
 ```
+
+`pipeline` runs the same path from the raw extracts through `validate` and the primary analysis from the command line, without Quarto; `animate` builds the three GIFs from the matched pairs once, and the report embeds the committed files.
 
 Each stage has a fixed contract:
 

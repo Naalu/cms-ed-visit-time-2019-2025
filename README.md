@@ -9,7 +9,7 @@
 - **Size.** Well past a 5-minute change treated as negligible, and right at a 15-minute benchmark for a meaningful operational change. Both thresholds were fixed before any change was computed.
 - **Breadth.** 64.6% of hospitals got slower by more than 5 minutes. Low-volume EDs changed least (median +10.0 minutes, against +19.0 to +21.0 in the other tiers).
 - **Checks.** Resampling whole states instead of hospitals widens the interval to 12.0 to 17.5 minutes, with the same reading. The same pipeline gives +2.0 minutes for the single year from 2018 to 2019. Two time points cannot say whether the 2019 to 2025 change came gradually or all at once.
-- **Benchmark, not a ranking.** A hospital's expected 2025 time given its 2019 time is about 21.6 + 0.96 × its 2019 time; out of sample, 80% of hospitals landed within −32.8 to +37.3 minutes of that value, a band about 48 minutes wide for the fastest fifth of hospitals and 94 for the slowest. It is a rough reference for one hospital and should not be used to rank hospitals.
+- **Benchmark, not a ranking.** A hospital's expected 2025 time is about 21.6 + 0.96 × its 2019 time. Out of sample, 80% of hospitals landed within −32.8 to +37.3 minutes of that value, and the band for the slowest fifth of hospitals is about twice as wide as for the fastest. That is close enough for a rough reference on one hospital, and too wide to rank hospitals.
 - **Limits.** These are hospitals that kept reporting, the data say nothing about why times changed, and OP-18b leaves out admitted patients and the boarding that affects them.
 
 **Report:** [read it online](https://naalu.github.io/cms-ed-visit-time-2019-2025/report/analysis.html), or open [`docs/report/analysis.html`](docs/report/analysis.html), one self-contained file that also works offline. The analysis was pre-specified before any change score was computed: see [`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), the git tag [`plan-v1`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v1), and the plan's log of deviations.
@@ -101,7 +101,7 @@ The estimand is the median of each hospital's own change, d = 2025 − 2019. Its
 
 ## Tests and CI
 
-`uv run pytest` runs about 180 tests in under 10 seconds. Expected values are worked out by hand or from theory before the code runs against them: exact enumeration for the permutation test, the closed-form plug-in SE for the bootstrap, exact binomial tables for the sign-test interval, and small hand-built hospital tables for every data rule. GitHub Actions runs Ruff (lint and format), mypy and pytest on every push, then renders the report from scratch and fails if any figure or the analysis table changes.
+`uv run pytest` runs about 200 tests in about 10 seconds. Expected values are worked out by hand or from theory before the code runs against them: exact enumeration for the permutation test, the closed-form plug-in SE for the bootstrap, exact binomial tables for the sign-test interval, and small hand-built hospital tables for every data rule. GitHub Actions runs Ruff (lint and format), mypy and pytest on every push, then renders the report from scratch and fails if any figure or the analysis table changes.
 
 ## How this project was built
 
