@@ -43,9 +43,10 @@ def same_pixels(path: Path) -> tuple[bool, str]:
 
 
 def main() -> int:
-    """Check every committed PNG in figures/ and the analysis table."""
+    """Check every committed PNG in figures/ (and figures/extensions/) and the table."""
     failures = 0
-    for path in sorted(Path("figures").glob("*.png")):
+    figures = Path("figures")
+    for path in sorted([*figures.glob("*.png"), *figures.glob("extensions/*.png")]):
         ok, detail = same_pixels(path)
         failures += not ok
         print(f"{'ok  ' if ok else 'DIFF'} {path}: {detail}")
