@@ -1,0 +1,337 @@
+---
+title: "ED visit time, 2018 to 2025: post-grade extensions"
+subtitle: "Four additions to the STA 556 project, pre-specified at the plan-v2 tag"
+author: "Karl (Chris) Reger"
+date: last-modified
+jupyter: python3
+---
+
+```{python}
+#| label: setup
+#| include: false
+import json
+
+import numpy as np
+import pandas as pd
+from IPython.display import Markdown
+
+from src.clean import build_staged_data, load_footnote_crosswalks
+from src.config import EXTENSION_SNAPSHOTS, AnalysisConfig, DataSourceConfig, ExtensionConfig
+from src.describe import codes_in, display_table, footnote_glossary
+from src.extension_plots import plot_balance, plot_coverage, plot_trajectory
+from src.inference import primary_analysis
+from src.ipw import ipw_analysis
+from src.plots import Theme, interval_text, save_figure, signed
+from src.trajectory import (
+    all_reporter_medians,
+    panel_attrition,
+    selection_comparison,
+    staged_op18b_scores,
+    trajectory_bootstrap,
+    trajectory_table,
+)
+from src.validate import check_manifest
+
+config = AnalysisConfig()
+extension = ExtensionConfig()
+theme = Theme()
+
+staged = build_staged_data(config, DataSourceConfig())
+matched = staged.matched
+primary = primary_analysis(matched, config)
+lead = primary.lead
+assert not check_manifest(extension.raw_dir), "plan-v2 extracts differ from their manifest"
+```
+
+::: {.callout-important appearance="simple"}
+**Post-grade extensions, pre-specified at the [`plan-v2`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v2) tag; not part of the graded submission.** The graded report is [here](analysis.html) and is unchanged. Everything on this page follows the plan section ["Extensions after the course deadline (plan-v2)"](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/plan-v2/ANALYSIS_PLAN.md), written and tagged before any of these analyses ran. One deviation from it is logged below and in the plan.
+:::
+
+```{python}
+#| label: summary
+#| echo: false
+scores = staged_op18b_scores(config, extension)
+table = trajectory_table(matched, scores)
+trajectory = trajectory_bootstrap(table, config, extension)
+ipw = ipw_analysis(staged.hospitals, config, extension)
+coverage_dir = extension.processed_dir
+coverage = pd.read_csv(coverage_dir / "coverage_summary.csv")
+coverage_pairs = pd.read_csv(coverage_dir / "coverage_pairs.csv", index_col="population")
+coverage_note = json.loads((coverage_dir / "coverage_run.json").read_text(encoding="utf-8"))
+
+share = trajectory.early_share
+recent = trajectory.steps[(2023, 2025)]
+Markdown(
+    f"**Most of the 2019-to-2025 change had already arrived by 2021, and visit "
+    f"time has been roughly flat since 2023.** In the {trajectory.n_panel:,} "
+    f"hospitals with data in all five years, the median change from 2019 to 2021 was "
+    f"{share.estimate:.0%} of the change from 2019 to 2025 (95% interval "
+    f"{share.interval[0]:.0%} to {share.interval[1]:.0%}), and the step from 2023 to "
+    f"2025 was {signed(recent.estimate, 1)} minutes ({signed(recent.interval[0], 1)} to "
+    f"{signed(recent.interval[1], 1)})."
+    if trajectory.early_reading == "most of the change had arrived by 2021"
+    and trajectory.recent_reading == "roughly flat since 2023"
+    else "**The summary sentence was written for a different result; see E1.**"
+)
+```
+
+# E1. Trajectory, 2018 to 2025 {#sec-e1}
+
+The graded analysis compares 2019 with 2025, so it cannot say when the change happened. This section adds calendar 2021 and 2023 and follows the same hospitals through five years.
+
+## Data and panel
+
+```{python}
+#| label: e1-data
+#| echo: false
+by_release = scores.groupby("year").size()
+releases = {spec.op18b_window.start.year: spec.release_date for spec in EXTENSION_SNAPSHOTS}
+in_panel = table["in_panel"]
+selection = selection_comparison(table, config)
+Markdown(
+    f"The 2021 values come from the {releases[2021]:%Y-%m-%d} release and the 2023 "
+    f"values from the {releases[2023]:%Y-%m-%d} release, which list "
+    f"{by_release[2021]:,} and {by_release[2023]:,} hospitals. Each is the only release "
+    f"in CMS's archive that reports that calendar year in full; the releases around them "
+    f"report rolling twelve-month windows. No release reports 2020 in full (the "
+    f"October 2021 release covers July to December 2020 only). Both files were "
+    f"acquired, window-checked and "
+    f"checksummed the same way as the graded data, and the same value rules apply.\n\n"
+    f"The **panel** is the {in_panel.sum():,} hospitals of the {len(table):,} in the "
+    f"graded matched set ({in_panel.mean():.1%}) with a usable score in all five years. "
+    f"@tbl-e1-selection compares it with the whole matched set: its median change from "
+    f"2019 to 2025 is {selection.loc['median change 2019 to 2025 (min)', 'five-year panel']:.1f} "
+    f"minutes, against {selection.loc['median change 2019 to 2025 (min)', 'matched set']:.1f} "
+    f"for the matched set, so requiring five years of data does not move the headline."
+)
+```
+
+```{python}
+#| label: tbl-e1-selection
+#| tbl-cap: "The five-year panel beside the graded matched set."
+#| echo: false
+shown = selection.apply(
+    lambda column: [
+        f"{value:,.0f}" if trait == "hospitals" else f"{value:.1f}"
+        for trait, value in column.items()
+    ]
+)
+display_table(shown.reset_index(names="trait"))
+```
+
+```{python}
+#| label: tbl-e1-attrition
+#| tbl-cap: "Matched hospitals that leave the panel, by year and reason. Matched hospitals are usable in 2019 and 2025 by definition. 'Not listed': absent from that year's file. 'Not available': listed without a usable score, with CMS's footnote codes (meanings in @tbl-e1-footnotes)."
+#| echo: false
+attrition = panel_attrition(table, scores)
+display_table(attrition)
+```
+
+```{python}
+#| label: tbl-e1-footnotes
+#| tbl-cap: "CMS's text for each footnote code in @tbl-e1-attrition, verbatim from the footnote crosswalks in the graded releases."
+#| echo: false
+crosswalks = load_footnote_crosswalks(config, DataSourceConfig())
+codes = codes_in(attrition.loc[attrition["status"].eq("not available"), "footnote codes"])
+display_table(footnote_glossary(codes, crosswalks))
+```
+
+## Results
+
+```{python}
+#| label: fig-e1-trajectory
+#| fig-cap: "E1: left, the median OP-18b each year in the five-year panel (blue, with 95% intervals) and among every hospital reporting that year (dashed). Right, the panel's median change from 2019, with 95% intervals; the grey band is the plan's ±5-minute negligible band. 2020 has no full-year data."
+#| fig-alt: "Two panels on a time axis from 2018 to 2025. Left: the panel's median visit time rises from about 136 minutes in 2018 to about 153 in 2021 and stays near 154 to 155 through 2025; the line for all reporting hospitals runs a few minutes lower with the same shape. Right: the median change from 2019 is about minus 1 in 2018, about plus 14 in 2021, plus 17 in 2023 and plus 15 in 2025."
+#| echo: false
+all_reporters = all_reporter_medians(scores)
+by_year = trajectory.by_year_frame().set_index("year")
+# The alt text describes these values; check them.
+level = by_year["median (min)"]
+change = by_year["change from 2019 (min)"]
+assert abs(level[2018] - 136) <= 1 and abs(level[2021] - 153) <= 1
+assert 153 <= level[2023] <= 156 and 153 <= level[2025] <= 156
+assert [round(change[y]) for y in (2018, 2021, 2023, 2025)] == [-1, 14, 17, 15]
+gap = by_year["median (min)"] - all_reporters["median (min)"]
+assert (gap > 0).all() and gap.max() <= 5  # "runs a few minutes lower"
+by_year = by_year.reset_index()
+save_figure(
+    plot_trajectory(by_year, all_reporters, trajectory.n_panel, config, theme),
+    extension.figures_dir / "e1_trajectory.png",
+);
+```
+
+```{python}
+#| label: e1-readings
+#| echo: false
+steps = trajectory.steps_frame()
+fast = steps.loc[steps["per year (min)"].idxmax()]
+assert (fast["from"], fast["to"]) == (2019, 2021)
+c21, c25 = trajectory.changes[2021], trajectory.changes[2025]
+reporter_jump = all_reporters.loc[2021, "median (min)"] - all_reporters.loc[2019, "median (min)"]
+panel_jump = trajectory.levels[2021].estimate - trajectory.levels[2019].estimate
+assert abs(reporter_jump - panel_jump) <= 3  # "a similar jump"
+Markdown(
+    f"**When the change arrived.** The plan fixed one summary in advance: "
+    f"S = median(2021 − 2019) / median(2025 − 2019) in the panel. The median change "
+    f"from 2019 was {signed(c21.estimate, 1)} minutes by 2021 and "
+    f"{signed(c25.estimate, 1)} by 2025, so S = {share.estimate:.2f}, with a 95% "
+    f"interval of {share.interval[0]:.2f} to {share.interval[1]:.2f}. The interval lies "
+    f"above {extension.early_share_cutoffs[1]:.2f}, so by the plan's rule "
+    f"**{trajectory.early_reading}**. The fastest step was 2019 to 2021, at "
+    f"{fast['per year (min)']:.1f} minutes a year "
+    f"({fast['per year lower']:.1f} to {fast['per year upper']:.1f}).\n\n"
+    f"**Since 2023.** The step from 2023 to 2025 was {signed(recent.estimate, 1)} "
+    f"minutes ({signed(recent.interval[0], 1)} to {signed(recent.interval[1], 1)}). The "
+    f"interval lies inside the ±{config.negligible_threshold_min:g}-minute band, so by "
+    f"the plan's rule visit time has been **{trajectory.recent_reading}**. The band was "
+    f"set for the six-year change; using it for a two-year step is the plan's stated "
+    f"choice, not a new threshold.\n\n"
+    f"**Every reporting hospital.** The dashed line in @fig-e1-trajectory has no panel "
+    f"requirement. Its median rose {reporter_jump:.1f} minutes from 2019 to 2021, against "
+    f"{panel_jump:.1f} for the panel's median, so the shape is not an artefact of "
+    f"requiring five years of data."
+)
+```
+
+```{python}
+#| label: tbl-e1-years
+#| tbl-cap: "Median OP-18b each year in the five-year panel, and the median of each hospital's change from 2019, with 95% percentile intervals (pointwise)."
+#| echo: false
+display_table(by_year)
+```
+
+```{python}
+#| label: tbl-e1-steps
+#| tbl-cap: "Median change between consecutive years, and the same per year of the gap. Medians of differences do not add up, so the steps do not sum to the 2019-to-2025 change."
+#| echo: false
+display_table(steps, decimals={c: 2 for c in steps.columns if "per year" in c})
+```
+
+**Caveats.**
+
+- 2021 includes pandemic effects on ED staffing and volume.
+- A change between 2019 and 2021 cannot be dated within that two-year gap.
+- On the measure's definition: the 2021 and 2023 files describe OP-18b in the same words as 2018 and 2019, and the graded report ([section 4](analysis.html#sec-measure)) explains why the longer 2025 wording is not a new definition. I did not review the release notes of every specifications manual between 2018 and 2025, so changes in abstraction guidance cannot be ruled out. CMS has finalized removing OP-18 from the outpatient reporting program from 2028, after these data ([CY 2026 OPPS final rule fact sheet](https://www.cms.gov/newsroom/fact-sheets/calendar-year-2026-hospital-outpatient-prospective-payment-system-opps-ambulatory-surgical-center)).
+
+```{python}
+#| label: tbl-e1-mc
+#| tbl-cap: "Monte Carlo error for E1 (10 batches of 1,000 resamples)."
+#| echo: false
+display_table(
+    pd.concat([r.to_frame() for r in trajectory.all_results()], ignore_index=True),
+    decimals={"estimate": 2, "lower": 2, "upper": 2, "bootstrap SE": 3, "MCSE of SE": 3},
+)
+```
+
+# E2. Weighting the matched set toward all 2019 reporters {#sec-e2}
+
+```{python}
+#| label: e2-text
+#| echo: false
+lost = ipw.n_reporters - ipw.n_matched
+worst = ipw.balance["SMD after"].abs().max()
+worst_before = ipw.balance["SMD before"].abs().max()
+assert ipw.balanced and worst <= extension.max_weighted_smd
+Markdown(
+    f"**Question.** Does the {lead.estimate:+.1f}-minute estimate hold beyond the "
+    f"hospitals that kept reporting? Of the {ipw.n_reporters:,} hospitals with a usable "
+    f"2019 score, {ipw.n_matched:,} are in the matched set and {lost:,} were lost by 2025.\n\n"
+    f"**Estimand.** The median change in a population shaped like all {ipw.n_reporters:,} "
+    f"2019 reporters, assuming that whether a hospital's change is observed depends only "
+    f"on the model's covariates. Weights cannot recover hospitals that closed, or those "
+    f"that only changed their CMS certification number.\n\n"
+    f"**Method.** A logistic regression for being matched, on the 2019 value and its "
+    f"square, the 2018 volume tier, critical access status and Census region, fitted by "
+    f"Newton's method. Each matched hospital is weighted by 1 / fitted probability, "
+    f"truncated at the 1st and 99th percentiles, and the weighted median of the change is "
+    f"computed. The interval comes from {extension.n_ipw_bootstrap:,} resamples of all "
+    f"2019 reporters, each refitting the model.\n\n"
+    f"**Balance.** The plan's rule: the row is interpreted only if every covariate's "
+    f"weighted standardized difference is at most {extension.max_weighted_smd:g} and the "
+    f"effective sample size is at least {extension.min_ess_fraction:.0%} of the matched "
+    f"set. The largest weighted difference is {worst:.3f} and the effective sample size is "
+    f"{ipw.ess:,.0f} of {ipw.n_matched:,}, so the row is interpreted. Balance was already "
+    f"close before weighting (largest difference {worst_before:.3f}), because the matched "
+    f"set is {ipw.n_matched / ipw.n_reporters:.0%} of the target population; there was "
+    f"little for the weights to correct (c-statistic {ipw.c_statistic:.2f}).\n\n"
+    f"**Result.** The weighted median change is "
+    f"**{interval_text(ipw.median.estimate, ipw.median.interval)} minutes**, against "
+    f"{interval_text(lead.estimate, lead.interval)} unweighted: "
+    f"{ipw.reading(lead.estimate, config)}. Reweighting toward every 2019 reporter does "
+    f"not change the estimate."
+    if ipw.median.estimate == lead.estimate
+    else "**The result sentence was written for a different result; see the tables.**"
+)
+```
+
+```{python}
+#| label: fig-e2-balance
+#| fig-cap: "E2: absolute standardized mean difference of each covariate between the matched set and all 2019 reporters, before (open) and after (filled) weighting. The dashed line is the plan's limit."
+#| fig-alt: "Dot plot of nine covariates. Every open and filled dot is below 0.05, well left of the dashed limit at 0.1."
+#| echo: false
+assert ipw.balance.abs().to_numpy().max() < 0.05  # alt text
+save_figure(
+    plot_balance(ipw.balance, extension.max_weighted_smd, theme),
+    extension.figures_dir / "e2_balance.png",
+);
+```
+
+```{python}
+#| label: tbl-e2-weights
+#| tbl-cap: "E2 diagnostics: the distribution of the truncated weights and the model's discrimination."
+#| echo: false
+diagnostics = pd.concat(
+    [
+        ipw.weight_summary(),
+        pd.Series({"Kish effective sample size": ipw.ess, "c-statistic": ipw.c_statistic}),
+    ]
+)
+display_table(diagnostics.rename("value").reset_index(names="diagnostic"), decimals={"value": 3})
+```
+
+```{python}
+#| label: e2-outlier
+#| echo: false
+reporters = staged.hospitals.loc[staged.hospitals["op18b_2019_min"].notna()]
+far = reporters.loc[reporters["op18b_2019_min"].idxmax()]
+assert pd.isna(far["change_min"])  # the far hospital is one of the lost
+Markdown(
+    f"One lost hospital had a 2019 value of {far['op18b_2019_min']:,.0f} minutes, "
+    f"{far['op18b_2019_min'] / reporters['op18b_2019_min'].median():.0f} times the median. "
+    f"The squared term gives it a fitted probability of essentially zero. Lost hospitals "
+    f"carry no weight, so it does not enter the weighted median, but it does pull the "
+    f"squared term's coefficient.\n\n"
+    f"**Deviation from plan-v2.** In the propensity model, a covariate level with fewer "
+    f"than 20 lost hospitals joins an adjacent level. Otherwise some resample would almost "
+    f"surely contain none of that level's lost hospitals, its coefficient would diverge and "
+    f"the fit would fail. Two levels were affected, judged from counts alone before any "
+    f"weighted estimate: the six territory hospitals (all in Puerto Rico; three lost) join "
+    f"the South, and the 'very high' 2018 tier (seven lost) joins 'high'."
+)
+```
+
+# E3. How often the median's intervals cover it {#sec-e3}
+
+```{python}
+#| label: e3-placeholder
+#| echo: false
+display_table(coverage)
+```
+
+# E4. Checking for newer CMS releases {#sec-e4}
+
+`uv run python -m src.acquire --list-new` lists CMS archive releases newer than the newest one this project uses. It reads only CMS's archive listing and does not download or change any data. A new release never triggers re-analysis: analyzing one requires a new, tagged plan section first. The listing cannot tell which calendar year a release covers without downloading it, and CMS posts about four releases a year, so a scheduled job opening an issue each month would mostly be noise. The plan lists this, with its other reasons, under "Considered and not done".
+
+# Considered and not done
+
+The plan records three extensions that were considered and dropped before tagging, each with its reason: an errors-in-variables persistence slope with 2018 as the instrument, a BCa interval for the median, and a scheduled GitHub Action that watches for releases ([plan-v2](https://github.com/Naalu/cms-ed-visit-time-2019-2025/blob/plan-v2/ANALYSIS_PLAN.md)).
+
+# Reproducing this page
+
+```bash
+uv run python -m src.acquire --extensions   # verify the 2021 and 2023 extracts
+uv run python -m src.coverage               # E3 (about 15 minutes; output committed)
+uv run --group render quarto render         # both pages
+```
+
+The code is in `src/trajectory.py` (E1), `src/ipw.py` (E2), `src/coverage.py` (E3) and `src/acquire.py` (E4), with tests in `tests/`.
