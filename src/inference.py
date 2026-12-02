@@ -48,8 +48,9 @@ class PrimaryResult:
     se_check_gap
         |SE_boot(mean) - plugin_se| / (s / sqrt(n)); must be below 0.03.
     median_leads
-        False when the median's bootstrap distribution has fewer distinct
-        values than the plan's minimum, in which case the mean leads.
+        False when the lead rule was applied and the median's bootstrap
+        distribution has fewer distinct values than the plan's minimum, in
+        which case the mean leads. Always True when the rule was not applied.
     """
 
     median: BootstrapResult
@@ -71,7 +72,11 @@ class PrimaryResult:
 
 
 def change_bootstrap(
-    change_min: pd.Series, config: AnalysisConfig, task: str
+    change_min: pd.Series,
+    config: AnalysisConfig,
+    task: str,
+    *,
+    apply_lead_rule: bool = False,
 ) -> PrimaryResult:
     """Bootstrap median and mean change for one set of hospitals.
 
@@ -85,6 +90,10 @@ def change_bootstrap(
     task
         Name of the random stream (see ``resample.task_rng``). Each
         analysis uses its own name so its draws do not depend on the others.
+    apply_lead_rule
+        Apply the plan's lumpiness rule (mean leads when the bootstrap
+        medians take too few distinct values). ANALYSIS_PLAN.md applies it
+        to the primary estimate only, so it is off by default.
     """
     if change_min.isna().any():
         raise ValueError("change scores must not be missing (use matched pairs)")
@@ -109,13 +118,18 @@ def change_bootstrap(
         se_check_gap=(
             0.0 if s_over_root_n == 0 else float(abs(mean.se - plugin) / s_over_root_n)
         ),
-        median_leads=median.n_distinct >= config.min_distinct_bootstrap_medians,
+        median_leads=(
+            not apply_lead_rule
+            or median.n_distinct >= config.min_distinct_bootstrap_medians
+        ),
     )
 
 
 def primary_analysis(matched: pd.DataFrame, config: AnalysisConfig) -> PrimaryResult:
     """Run the graded analysis on the matched pairs."""
-    return change_bootstrap(matched["change_min"], config, task="primary")
+    return change_bootstrap(
+        matched["change_min"], config, task="primary", apply_lead_rule=True
+    )
 
 
 @dataclass(frozen=True)
@@ -132,7 +146,8 @@ class ContrastResult:
         Hospitals in each tier of the contrast.
     n_left_out
         Matched hospitals outside the contrast: other tiers, "not
-        available", or no 2018 tier at all.
+        available", no 2018 tier at all, and (for row A) critical access
+        hospitals.
     """
 
     interval: BootstrapResult
@@ -202,6 +217,8 @@ class SensitivityRow:
     row: str
     description: str
     result: PrimaryResult
+    years: int
+    """Length of the change interval: 1 for the pre-period rows, else 6."""
 
 
 def sensitivity_rows(
@@ -245,7 +262,10 @@ def sensitivity_rows(
     ]
     return [
         SensitivityRow(
-            row, description, change_bootstrap(change, config, f"sensitivity {row}")
+            row,
+            description,
+            change_bootstrap(change, config, f"sensitivity {row}"),
+            years=1 if row.startswith("B") else 6,
         )
         for row, description, change in rows
     ]
@@ -260,23 +280,28 @@ class SubgroupResult:
 
 
 def tier_subgroups(
-    matched: pd.DataFrame, config: AnalysisConfig
+    matched: pd.DataFrame, config: AnalysisConfig, primary: PrimaryResult
 ) -> list[SubgroupResult]:
-    """Bootstrap median(d) for all matched hospitals and for each 2018 tier.
+    """Return the primary result followed by a median(d) bootstrap for each tier.
 
-    These intervals are exploratory (ANALYSIS_PLAN.md: comparisons other
-    than the one pre-specified contrast get intervals only, no p-values).
-    Hospitals with no 2018 tier appear only in the "all" row.
+    The first row reuses ``primary`` so a figure's top row and the headline
+    come from the same resamples. Tier intervals are exploratory
+    (ANALYSIS_PLAN.md: comparisons other than the one pre-specified
+    contrast get intervals only, no p-values). Hospitals with no 2018 tier
+    appear only in the first row.
     """
-    groups = [("all matched", matched["change_min"])]
-    groups += [
-        (tier, matched.loc[matched["tier_2018"].eq(tier), "change_min"])
+    tiers = [
+        SubgroupResult(
+            tier,
+            change_bootstrap(
+                matched.loc[matched["tier_2018"].eq(tier), "change_min"],
+                config,
+                f"subgroup {tier}",
+            ),
+        )
         for tier in config.tier_levels
     ]
-    return [
-        SubgroupResult(label, change_bootstrap(change, config, f"subgroup {label}"))
-        for label, change in groups
-    ]
+    return [SubgroupResult("all matched", primary), *tiers]
 
 
 def threshold_reading(interval: tuple[float, float], config: AnalysisConfig) -> str:

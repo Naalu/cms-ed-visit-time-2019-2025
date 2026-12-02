@@ -66,10 +66,25 @@ def test_primary_analysis_reports_median_and_mean_and_passes_se_check() -> None:
 
 def test_mean_leads_when_bootstrap_medians_are_too_lumpy() -> None:
     # Ten identical changes: every resampled median is 7, one distinct value.
-    result = change_bootstrap(pd.Series([7.0] * 10), CONFIG, task="lumpy")
+    changes = pd.Series([7.0] * 10)
+    result = change_bootstrap(changes, CONFIG, task="lumpy", apply_lead_rule=True)
     assert result.median.n_distinct == 1
     assert not result.median_leads and result.lead is result.mean
+    # The plan applies the rule to the primary estimate only; elsewhere the
+    # median always leads.
+    other = change_bootstrap(changes, CONFIG, task="lumpy")
+    assert other.median_leads and other.lead is other.median
     assert result.se_check_gap == 0.0 and result.se_check_passed
+
+
+def test_sensitivity_rows_lead_with_the_median_even_when_lumpy() -> None:
+    # Constant changes give one distinct bootstrap median; the plan's lead
+    # rule must not switch these rows to the mean.
+    matched = _matched().assign(change_min=7.0)
+    matched["op18b_2025_min"] = matched["op18b_2019_min"] + 7.0
+    for row in sensitivity_rows(matched, matched, CONFIG):
+        assert row.result.median_leads and row.result.lead is row.result.median
+        assert row.years == (1 if row.row.startswith("B") else 6)
 
 
 def test_tier_contrast_population_and_observed_statistic() -> None:
@@ -112,7 +127,9 @@ def test_tier_subgroups_cover_all_and_each_tier() -> None:
     # so every tier can be bootstrapped.
     matched = _matched()
     matched = pd.concat([matched, matched.iloc[[8, 11]]], ignore_index=True)
-    groups = tier_subgroups(matched, CONFIG)
+    primary = primary_analysis(matched, CONFIG)
+    groups = tier_subgroups(matched, CONFIG, primary)
+    assert groups[0].result is primary  # the figure's top row is the headline
     assert [g.label for g in groups] == ["all matched", *CONFIG.tier_levels]
     # all 14 (two without a tier appear only here); low 4; medium 2; high 2;
     # very high 4.
