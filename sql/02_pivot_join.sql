@@ -29,7 +29,8 @@ WITH op18b AS (
         MAX(CASE WHEN role = 'outcome_2025' THEN footnote_codes END) AS footnotes_2025,
         MAX(CASE WHEN role = 'pre_2018'     THEN footnote_codes END) AS footnotes_2018,
         MAX(CASE WHEN role = 'outcome_2019' THEN sample_size END)    AS sample_2019,
-        MAX(CASE WHEN role = 'outcome_2025' THEN sample_size END)    AS sample_2025
+        MAX(CASE WHEN role = 'outcome_2025' THEN sample_size END)    AS sample_2025,
+        MAX(CASE WHEN role = 'pre_2018'     THEN sample_size END)    AS sample_2018
     FROM measure_values
     WHERE measure_id = 'OP_18b'
     GROUP BY ccn

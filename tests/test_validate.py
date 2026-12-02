@@ -31,8 +31,21 @@ def _table(**overrides: list[object]) -> pd.DataFrame:
     return table
 
 
+def _attrition(matched: int = 2, other: int = 1) -> pd.DataFrame:
+    """Attrition counts consistent with ``_table()``: two matched, one not."""
+    return pd.DataFrame(
+        {
+            "status_2019": ["numeric", "not listed"],
+            "status_2025": ["numeric", "numeric"],
+            "footnotes_2019": ["-", "-"],
+            "footnotes_2025": ["-", "-"],
+            "n_hospitals": [matched, other],
+        }
+    )
+
+
 def test_valid_table_passes_every_check() -> None:
-    report = validate_analysis_table(_table(), CONFIG)
+    report = validate_analysis_table(_table(), _attrition(), CONFIG)
     assert report.all_passed, report.to_frame()
     report.raise_if_failed()  # does not raise
 
@@ -50,11 +63,29 @@ def test_valid_table_passes_every_check() -> None:
 def test_each_violation_fails_its_named_check(
     overrides: dict[str, list[object]], failing_check: str
 ) -> None:
-    report = validate_analysis_table(_table(**overrides), CONFIG)
+    table = _table(**overrides)
+    n_matched = int(table["change_min"].notna().sum())
+    attrition = _attrition(matched=n_matched, other=len(table) - n_matched)
+    report = validate_analysis_table(table, attrition, CONFIG)
     failed = [c.name for c in report.checks if not c.passed]
     assert len(failed) == 1 and failed[0].startswith(failing_check), failed
     with pytest.raises(AssertionError, match=failing_check):
         report.raise_if_failed()
+
+
+@pytest.mark.parametrize(
+    ("attrition", "failing_check"),
+    [
+        (_attrition(matched=2, other=2), "Attrition table accounts"),
+        (_attrition(matched=1, other=2), "Attrition numeric/numeric"),
+    ],
+)
+def test_attrition_must_reconcile_with_hospital_table(
+    attrition: pd.DataFrame, failing_check: str
+) -> None:
+    report = validate_analysis_table(_table(), attrition, CONFIG)
+    failed = [c.name for c in report.checks if not c.passed]
+    assert len(failed) == 1 and failed[0].startswith(failing_check), failed
 
 
 def test_check_manifest_warns_on_changed_file(tmp_path: Path) -> None:

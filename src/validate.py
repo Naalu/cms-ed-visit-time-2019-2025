@@ -95,7 +95,7 @@ def check_manifest(raw_dir: Path) -> list[str]:
 
 
 def validate_analysis_table(
-    hospitals: pd.DataFrame, config: AnalysisConfig
+    hospitals: pd.DataFrame, attrition: pd.DataFrame, config: AnalysisConfig
 ) -> ValidationReport:
     """Check the assumptions the analysis makes about the hospital table.
 
@@ -104,6 +104,9 @@ def validate_analysis_table(
     hospitals
         Output of ``clean.build_staged_data(...).hospitals`` (one row per
         hospital listed in either outcome file).
+    attrition
+        Output of ``sql/03_attrition.sql``. It is computed by a separate
+        query, so reconciling it with ``hospitals`` checks both.
     config
         Supplies the expected matched count, its tolerance and the tier levels.
     """
@@ -120,6 +123,11 @@ def validate_analysis_table(
     allowed_tiers = {*config.tier_levels, "not available"}
     observed_tiers = set(hospitals["tier_2018"].dropna())
     integer_scores = bool((all_scores == all_scores.round()).all())
+    attrition_total = int(attrition["n_hospitals"].sum())
+    both_numeric = attrition["status_2019"].eq("numeric") & attrition["status_2025"].eq(
+        "numeric"
+    )
+    attrition_matched = int(attrition.loc[both_numeric, "n_hospitals"].sum())
 
     checks = (
         Check(
@@ -158,6 +166,17 @@ def validate_analysis_table(
             "Change score defined exactly for matched pairs",
             bool((hospitals["change_min"].notna() == both).all()),
             f"{int(hospitals['change_min'].notna().sum()):,} change scores",
+        ),
+        Check(
+            "Attrition table accounts for every hospital",
+            attrition_total == len(hospitals),
+            f"{attrition_total:,} in attrition table, {len(hospitals):,} in "
+            "hospital table",
+        ),
+        Check(
+            "Attrition numeric/numeric cell equals matched count",
+            attrition_matched == n_matched,
+            f"{attrition_matched:,} vs {n_matched:,}",
         ),
     )
     return ValidationReport(checks=checks)

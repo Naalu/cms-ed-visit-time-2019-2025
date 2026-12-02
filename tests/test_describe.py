@@ -7,12 +7,21 @@ import pytest
 
 from src.config import AnalysisConfig
 from src.describe import (
-    DROPPED_LABEL,
+    GAINED_LABEL,
+    LOST_LABEL,
     MATCHED_LABEL,
+    NEVER_LABEL,
     attrition_summary,
-    baseline_gap_minutes,
+    codes_in,
+    count_type_changes,
     display_table,
-    dropout_comparison,
+    extreme_values,
+    footnote_glossary,
+    funnel_steps,
+    link_lost_by_address,
+    not_available_codes,
+    reporting_groups,
+    selection_facts,
     tier_summary,
     year_summary,
 )
@@ -42,6 +51,9 @@ def _hospitals() -> pd.DataFrame:
                 "Acute Care Hospitals",
             ],
             "sample_2025": [100.0, 300.0, None, None, 50.0],
+            "in_file_2025": [1, 1, 0, 1, 1],
+            "footnotes_2019": ["", "", "3", "", ""],
+            "footnotes_2025": ["", "", "", "5", ""],
         }
     )
     table["change_min"] = table["op18b_2025_min"] - table["op18b_2019_min"]
@@ -68,18 +80,156 @@ def test_attrition_summary_collapses_footnotes_and_shares_sum_to_one() -> None:
     assert summary["share"].sum() == pytest.approx(1.0)
 
 
-def test_dropout_comparison_and_baseline_gap() -> None:
-    table = dropout_comparison(_hospitals(), CONFIG).set_index("group")
-    matched, dropped = table.loc[MATCHED_LABEL], table.loc[DROPPED_LABEL]
-    # Matched: 000001 (100) and 000002 (140). Dropped: 000003 (120), 000004 (90).
-    assert matched["n"] == 2 and dropped["n"] == 2
-    assert matched["median 2019 (min)"] == 120.0
-    assert dropped["median 2019 (min)"] == 105.0
-    assert matched["critical access"] == 0.5
-    assert dropped["tier low"] == 1.0
-    assert dropped["now Rural Emergency Hospital"] == 1
-    # Dropouts were 15 minutes faster at baseline.
-    assert baseline_gap_minutes(_hospitals(), CONFIG) == -15.0
+def test_reporting_groups_partition_the_table() -> None:
+    table = reporting_groups(_hospitals(), CONFIG).set_index("group")
+    # Matched: 000001 (100->130), 000002 (140->150). Lost: 000003 (120),
+    # 000004 (90). Gained: 000005 (->160). Never usable: none.
+    assert table["n"].to_dict() == {
+        MATCHED_LABEL: 2,
+        LOST_LABEL: 2,
+        GAINED_LABEL: 1,
+        NEVER_LABEL: 0,
+    }
+    assert table["n"].sum() == len(_hospitals())
+    assert table.loc[MATCHED_LABEL, "median 2019 (min)"] == 120.0
+    assert table.loc[LOST_LABEL, "median 2019 (min)"] == 105.0
+    assert table.loc[GAINED_LABEL, "median 2025 (min)"] == 160.0
+    assert table.loc[MATCHED_LABEL, "critical access"] == 0.5
+    assert table.loc[LOST_LABEL, "tier low"] == 1.0
+
+
+def test_funnel_steps_count_hand_examples() -> None:
+    # 5 listed; 4 usable in 2019; of those, 000003 is not in the 2025 file;
+    # 000004 is listed but not usable in 2025.
+    assert [n for _, n in funnel_steps(_hospitals())] == [5, 4, 3, 2]
+
+
+def _info(rows: list[tuple[str, str, str, str]]) -> pd.DataFrame:
+    return pd.DataFrame(
+        rows, columns=["facility_id", "address", "zip_code", "hospital_type"]
+    )
+
+
+def test_link_lost_by_address_finds_new_ccn_at_same_address() -> None:
+    hospitals = _hospitals()
+    # 000003 is lost and absent from the 2025 file. Its address reappears in
+    # 2025 under 000099 (now a Rural Emergency Hospital). Punctuation, case
+    # and ZIP+4 differ but should not matter. 000004 is lost but still
+    # listed in 2025, so it is not a candidate.
+    info_2019 = _info(
+        [
+            ("000003", "12 Main St.", "86001", "Critical Access Hospitals"),
+            ("000004", "1 Elm Rd", "86002", "Acute Care Hospitals"),
+        ]
+    )
+    info_2025 = _info(
+        [
+            ("000099", "12 MAIN ST", "86001-1234", "Rural Emergency Hospital"),
+            ("000098", "1 Elm Rd", "86002", "Acute Care Hospitals"),
+            ("000005", "12 Main St", "99999", "Acute Care Hospitals"),
+        ]
+    )
+    linked = link_lost_by_address(hospitals, info_2019, info_2025)
+    assert linked.to_dict("records") == [
+        {
+            "ccn": "000003",
+            "new_ccn": "000099",
+            "new_type": "Rural Emergency Hospital",
+            "new_ccn_usable_2025": False,
+        }
+    ]
+
+
+def test_selection_facts_match_hand_counts() -> None:
+    hospitals = _hospitals()
+    linked = pd.DataFrame(
+        {
+            "ccn": ["000003", "000003"],
+            "new_ccn": ["000005", "000077"],
+            "new_type": ["Acute Care Hospitals", "Rural Emergency Hospital"],
+            "new_ccn_usable_2025": [True, False],
+        }
+    )
+    facts = selection_facts(hospitals, linked, CONFIG)
+    assert (facts.n_matched, facts.n_lost, facts.n_gained, facts.n_never) == (
+        2,
+        2,
+        1,
+        0,
+    )
+    # All usable 2019 scores: 100, 140, 120, 90 -> median 110.
+    assert facts.median_2019_all_usable == 110.0
+    assert facts.median_2019_matched == 120.0
+    # All usable 2025 scores: 130, 150, 160 -> median 150.
+    assert facts.median_2025_all_usable == 150.0
+    assert facts.n_lost_unlisted == 1  # only 000003 is absent from 2025
+    assert facts.n_relinked == 1 and facts.n_links == 2
+    assert facts.link_types == {
+        "Acute Care Hospitals": 1,
+        "Rural Emergency Hospital": 1,
+    }
+    assert facts.n_relinked_usable_2025 == 1
+
+
+def test_extreme_values_lists_largest_scores_across_years() -> None:
+    nan = float("nan")
+    hospitals = _hospitals().assign(
+        op18b_2018_min=[95.0, nan, 500.0, nan, nan],
+        sample_2018=[40.0, nan, 30.0, nan, nan],
+        sample_2019=[50.0, 60.0, 70.0, 80.0, nan],
+        footnotes_2018=["", "", "3", "", ""],
+    )
+    table = extreme_values(hospitals, n=3)
+    assert table["OP-18b (min)"].tolist() == [500.0, 160.0, 150.0]
+    assert table["year"].tolist() == ["2018", "2025", "2025"]
+    assert table.loc[0, "footnotes"] == "3"
+    assert table.loc[0, "charts"] == 30.0
+    assert table["in matched set"].tolist() == [False, False, True]
+
+
+def test_footnote_glossary_uses_crosswalk_text_and_rejects_unknown_codes() -> None:
+    old = pd.DataFrame({"Footnote": ["1", "19"], "Footnote Text": ["few", "old"]})
+    new = pd.DataFrame(
+        {"Footnote": ["1", "19", "a"], "Footnote Text": ["few", "new", "x"]}
+    )
+    glossary = footnote_glossary({"19", "1"}, {"2021": old, "2026": new})
+    assert glossary.to_dict("list") == {
+        "code": ["1", "19"],
+        "CMS text (2021 release)": ["few", "old"],
+        "CMS text (2026 release)": ["few", "new"],
+    }
+    with pytest.raises(KeyError, match="42"):
+        footnote_glossary({"42"}, {"2021": old})
+
+
+def test_codes_in_splits_lists_and_ignores_blanks() -> None:
+    assert codes_in(pd.Series(["1,19", "", None, "5", "19"])) == {"1", "5", "19"}
+
+
+def test_not_available_codes_counts_hospital_years() -> None:
+    attrition = pd.DataFrame(
+        {
+            "status_2019": ["numeric", "not available", "not available"],
+            "status_2025": ["not available", "not available", "numeric"],
+            "footnotes_2019": ["-", "5", "1,3"],
+            "footnotes_2025": ["19", "5", "-"],
+            "n_hospitals": [4, 10, 2],
+        }
+    )
+    table = not_available_codes(attrition).set_index("code")
+    # Not-available hospital-years: 2019 -> 10 + 2; 2025 -> 4 + 10. Total 26.
+    assert table["hospital_years"].to_dict() == {"5": 20, "19": 4, "1": 2, "3": 2}
+    assert table.loc["5", "share"] == pytest.approx(20 / 26)
+
+
+def test_count_type_changes_ignores_missing_2025_type() -> None:
+    matched = pd.DataFrame(
+        {
+            "hospital_type": ["A", "A", "B"],
+            "hospital_type_2025": ["A", "B", None],
+        }
+    )
+    assert count_type_changes(matched) == 1
 
 
 def test_year_summary_uses_matched_rows() -> None:

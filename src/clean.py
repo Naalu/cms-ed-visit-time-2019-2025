@@ -302,11 +302,16 @@ class StagedData:
         Counts by 2019/2025 status and footnotes (``sql/03_attrition.sql``).
     row_counts
         Rows at each pipeline stage, shown in the report.
+    hospital_info
+        Raw Hospital General Information extracts (standardized column
+        names), keyed by snapshot role. Used only for descriptive linkage
+        of hospitals whose CCN changed.
     """
 
     hospitals: pd.DataFrame
     attrition: pd.DataFrame
     row_counts: dict[str, int]
+    hospital_info: dict[SnapshotRole, pd.DataFrame]
 
     @property
     def matched(self) -> pd.DataFrame:
@@ -385,4 +390,22 @@ def build_staged_data(config: AnalysisConfig, source: DataSourceConfig) -> Stage
         "hospitals in either outcome file": len(hospitals),
         "matched pairs": len(matched_pairs(hospitals)),
     }
-    return StagedData(hospitals=hospitals, attrition=attrition, row_counts=row_counts)
+    return StagedData(
+        hospitals=hospitals,
+        attrition=attrition,
+        row_counts=row_counts,
+        hospital_info=raw_info,
+    )
+
+
+def load_footnote_crosswalks(
+    config: AnalysisConfig, source: DataSourceConfig
+) -> dict[str, pd.DataFrame]:
+    """Read the committed CMS footnote crosswalks, keyed by release date."""
+    return {
+        spec.release_date.isoformat(): read_extract(
+            config.raw_dir / spec.footnote_extract_name
+        )
+        for spec in source.snapshots
+        if spec.keep_hospital_info
+    }
