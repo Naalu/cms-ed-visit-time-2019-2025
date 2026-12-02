@@ -958,6 +958,8 @@ reliability = with_2018["op18b_2018_min"].corr(with_2018["op18b_2019_min"])
 
 **Models.** B0 predicts every hospital at the training median (no history). B1 adds the training median change to the hospital's 2019 value (persistence with slope 1). M1 fits $a + b \cdot$ 2019 by least squares. M2 adds the 2018 value (missing values filled with the training mean, plus an indicator), 2018 tier indicators and a critical access indicator. **Evaluation.** Five folds with whole states held out together, so a model is always tested on states it was not fitted to (@fig-cv-folds in the appendix shows the folds); out-of-fold errors are pooled. Ordinary random folds are run once for comparison.
 
+![Animation A3: cross-validation in motion. Each frame holds out one fold of states (dark on the map), fits M1 on the rest, and predicts the held-out hospitals (dark points); earlier folds' predictions stay on the plot in light blue. The last frame pools every out-of-fold prediction, which is where the errors in @tbl-cv come from. A still of the last frame is in `figures/animations/a3_cross_validation.png`.](/figures/animations/a3_cross_validation.gif){#fig-a3 fig-alt="Animated tile map of U.S. states with a different group of states dark in each frame, beside a scatter of predicted against observed 2025 times that fills in fold by fold around the 45-degree line."}
+
 ```{python}
 #| label: tbl-cv
 #| tbl-cap: "Out-of-fold error of each model, in minutes, with states held out (the plan's evaluation) and with random folds (for comparison)."
