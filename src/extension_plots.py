@@ -147,7 +147,7 @@ def plot_balance(balance: pd.DataFrame, limit: float, theme: Theme) -> Figure:
         axis.set_xlabel(
             "|standardized mean difference|, matched set vs all 2019 reporters"
         )
-        axis.legend(loc="lower right", frameon=False, fontsize=8)
+        axis.legend(loc="upper center", frameon=False, fontsize=8)
         axis.grid(axis="y", visible=False)
         figure.tight_layout()
     return figure
