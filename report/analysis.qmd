@@ -23,10 +23,12 @@ from src.describe import (
     extreme_values,
     footnote_glossary,
     funnel_steps,
+    largest_changes,
     link_lost_by_address,
     not_available_codes,
     reporting_groups,
     selection_facts,
+    share_not_available_with_any,
 )
 from src.plots import Theme, plot_attrition_funnel, plot_estimand_schematic, save_figure
 from src.validate import check_manifest, validate_analysis_table
@@ -76,13 +78,15 @@ The estimand is the median of $d$ in the process that generated these hospitals'
 
 ```{python}
 #| label: fig-estimand
-#| fig-cap: "Process P3: the estimand on seven made-up hospitals. Each hospital's change is its own 2025 value minus its own 2019 value; the estimand is the median of those changes, not the change in the median."
+#| fig-cap: "Process P3: the estimand on seven made-up hospitals. Each hospital's change is its own 2025 value minus its own 2019 value, and the estimand is the median of those changes (+20 here). It is not the change in the two years' medians (+5 here), which compares different hospitals at the middle of each year."
 save_figure(plot_estimand_schematic(theme), config.figures_dir / "p3_estimand.png");
 ```
 
 ## What OP-18b measures
 
-OP-18b is the median time, in minutes, from arrival in the emergency department to departure, for patients who were treated and **discharged** from the ED. It excludes patients who were admitted, transferred, or seen for psychiatric or mental-health reasons. Hospitals compute it from a sample of abstracted charts each year. It therefore says nothing directly about boarding, the time admitted patients wait in the ED for an inpatient bed, even though boarding is one of the main ways ED crowding slows everyone else down.
+OP-18b is the median time, in minutes, from arrival in the emergency department to departure, for patients who were treated and **discharged** from the ED. Hospitals abstract a sample of charts each year and submit them, and CMS computes the measure. Admitted patients are outside the measure, and the publicly reported rate leaves out patients transferred to another facility and psychiatric or mental-health patients. OP-18b therefore says nothing directly about boarding, the time admitted patients wait in the ED for an inpatient bed, even though boarding is one of the main ways ED crowding slows everyone else down.
+
+The measure's name in the files changed between releases: the 2026 release spells out those two exclusions, and the 2021 release does not. The exclusions themselves predate 2019. The measure steward's 2018 submission to the National Quality Forum (NQF #0496) already describes the publicly reported rate as excluding psychiatric/mental health and transfer patients ([NQF measure worksheet](https://www.qualityforum.org/Projects/c-d/Cost_and_Efficiency/Measure_Worksheet_0496.aspx)). I treat the 2019 and 2025 values as the same measure, and @sec-limitations lists what could still differ (abstraction guidance and sampling rules change between specification manual versions).
 
 ## Data source
 
@@ -151,7 +155,7 @@ flowchart LR
 
 ## From raw files to analysis table
 
-The committed raw files are unedited row subsets of the CMS files. They keep the OP-18b and ED-volume rows, with every column and every value as published. `data/raw/manifest.json` records each source archive's URL and checksum, the collection windows that were verified, and the checksum of every extract. Rendering this report never touches the network.
+The committed raw files are unedited copies of CMS files. The measure extracts are row subsets that keep the OP-18b and ED-volume rows, with every column and every value as published; the hospital-information and footnote files are copied whole. `data/raw/manifest.json` records each source archive's URL and checksum, the collection windows that were verified, and the checksum of every extract. Rendering this report never touches the network.
 
 ```{python}
 #| label: manifest-status
@@ -175,7 +179,7 @@ The pivot from long format (one row per release, measure, and hospital) to one r
 #| label: show-pivot-sql
 #| code-fold: false
 #| echo: false
-Markdown("```sql\n" + (config.sql_dir / "02_pivot_join.sql").read_text() + "\n```")
+Markdown("```sql\n" + (config.sql_dir / "02_pivot_join.sql").read_text(encoding="utf-8") + "\n```")
 ```
 
 ```{python}
@@ -209,18 +213,20 @@ display_table(attrition_summary(staged.attrition), percent=("share",))
 codes = not_available_codes(staged.attrition).set_index("code")
 glossary = footnote_glossary(codes_in(pd.Series(codes.index)), crosswalks).set_index("code")
 latest = glossary.columns[-1]
+share_5_or_19 = share_not_available_with_any(staged.attrition, {"5", "19"})
 # The wording below ("almost always", "one of two") is checked, not assumed.
 assert codes.index[:2].tolist() == ["5", "19"]
-assert codes.loc[["5", "19"], "share"].sum() > 0.9
+assert share_5_or_19 > 0.9
 Markdown(
     f"A hospital listed without a usable score almost always carries one of two "
-    f"CMS footnotes. Footnote 5 (\"{glossary.loc['5', latest]}\") is on "
-    f"{codes.loc['5', 'share']:.0%} of those hospital-years and footnote 19 "
-    f"(\"{glossary.loc['19', latest]}\", meaning the hospital was not in the "
-    f"reporting program) on {codes.loc['19', 'share']:.0%}. "
+    f"CMS footnotes: {share_5_or_19:.1%} of those hospital-years have footnote 5 "
+    f"or 19. Footnote 5 (\"{glossary.loc['5', latest]}\") is on "
+    f"{codes.loc['5', 'share']:.1%} of them and footnote 19 "
+    f"(\"{glossary.loc['19', latest]}\") on {codes.loc['19', 'share']:.1%}; "
+    f"in practice, 19 marks a hospital that was not in the reporting program. "
     f"Footnote 1 (\"{glossary.loc['1', latest]}\") is on "
-    f"{codes.loc['1', 'share']:.0%}. The full "
-    f"code list, in CMS's own words, is in @tbl-footnotes."
+    f"{codes.loc['1', 'share']:.1%}. The full code list, in CMS's own words, is "
+    f"in @tbl-footnotes."
 )
 ```
 
@@ -230,41 +236,43 @@ Every hospital listed in either file falls into exactly one of four groups (@tbl
 
 ```{python}
 #| label: tbl-groups
-#| tbl-cap: "The four reporting groups, which partition the hospital table. Medians are of usable scores only; '–' means the group has none in that year."
+#| tbl-cap: "The four reporting groups, which partition the hospital table. Medians are of usable scores only; '–' means the group has none in that year. Tier shares are of every hospital in the group; 'no 2018 tier' covers 'not available' and hospitals absent from the 2020-01-04 release."
 display_table(
     reporting_groups(hospitals, config),
-    percent=("critical access", "tier low", "tier very high"),
+    percent=("critical access", "tier low", "tier very high", "no 2018 tier"),
 )
 ```
 
 ```{python}
 #| label: selection-sentence
 #| echo: false
-link_types = facts.link_types
 # Each claim in the wording is checked here, so a data change cannot leave
 # the text saying something the numbers no longer support.
 assert facts.median_2019_matched == facts.median_2019_all_usable
 assert facts.median_2019_lost < facts.median_2019_matched
+assert facts.lost_share_low_tier > 0.5
 assert facts.lost_share_low_tier > facts.matched_share_low_tier
 assert facts.median_2025_gained < facts.median_2025_matched
 assert facts.gained_share_critical_access > 0.5
 assert facts.median_2025_all_usable < facts.median_2025_matched
 Markdown(
     f"**In 2019 the matched set is typical.** Its median 2019 OP-18b is "
-    f"{facts.median_2019_matched:.0f} minutes, and the median over every hospital "
-    f"with a usable 2019 score is {facts.median_2019_all_usable:.0f}. The "
+    f"{facts.median_2019_matched:.1f} minutes, and the median over every hospital "
+    f"with a usable 2019 score is {facts.median_2019_all_usable:.1f}. The "
     f"{facts.n_lost:,} hospitals lost by 2025 were faster at baseline (median "
-    f"{facts.median_2019_lost:.0f} minutes) and mostly low-volume EDs "
-    f"({facts.lost_share_low_tier:.0%} in the low tier, against "
-    f"{facts.matched_share_low_tier:.0%} of the matched set), but there are too few "
-    f"of them to move the overall median.\n\n"
+    f"{facts.median_2019_lost:.1f} minutes) and mostly low-volume EDs "
+    f"({facts.lost_share_low_tier:.1%} in the low tier, against "
+    f"{facts.matched_share_low_tier:.1%} of the matched set), but there are too "
+    f"few of them to move the overall median.\n\n"
     f"**In 2025 it leaves out a group of small, fast EDs.** The {facts.n_gained:,} "
     f"hospitals with a usable 2025 score but none for 2019 had a median of "
-    f"{facts.median_2025_gained:.0f} minutes, and "
-    f"{facts.gained_share_critical_access:.0%} of them are critical access "
-    f"hospitals. The median over every usable 2025 score is "
-    f"{facts.median_2025_all_usable:.0f} minutes; the matched set's is "
-    f"{facts.median_2025_matched:.0f}. The estimate describes hospitals that "
+    f"{facts.median_2025_gained:.1f} minutes, and "
+    f"{facts.gained_share_critical_access:.1%} of them are critical access "
+    f"hospitals (at most 25 inpatient beds). Most of them "
+    f"({facts.gained_share_no_tier:.1%}) have no 2018 volume tier, so the tier "
+    f"columns say little about this group. The median over every usable 2025 "
+    f"score is {facts.median_2025_all_usable:.1f} minutes; the matched set's is "
+    f"{facts.median_2025_matched:.1f}. The estimate describes hospitals that "
     f"reported in both years, which is the population the question asks about, "
     f"and it should not be read as the change for every ED reporting today."
 )
@@ -273,26 +281,25 @@ Markdown(
 ```{python}
 #| label: relink-sentence
 #| echo: false
+n_other_new = facts.n_to_new_ccn - facts.n_to_new_conversion
+assert facts.n_to_new_conversion > n_other_new
 Markdown(
-    f"**Some 'lost' hospitals changed CCN instead of closing.** A hospital that "
-    f"converts to critical access or Rural Emergency Hospital status gets a new "
-    f"CCN, so exact-CCN matching counts it as lost. Of the "
+    f"**Some 'lost' hospitals probably changed CCN instead of closing.** A "
+    f"hospital that converts to critical access or Rural Emergency Hospital "
+    f"status gets a new CCN, so exact-CCN matching counts it as lost. Of the "
     f"{facts.n_lost_unlisted:,} hospitals with a usable 2019 score that are absent "
-    f"from the 2025 file, {facts.n_relinked:,} share a street address and ZIP code "
-    f"with a different 2025 CCN: "
-    f"{link_types.get('Critical Access Hospitals', 0)} now critical access, "
-    f"{link_types.get('Rural Emergency Hospital', 0)} now Rural Emergency "
-    f"Hospitals, {link_types.get('Acute Care Hospitals', 0)} acute care and "
-    f"{link_types.get('Psychiatric', 0)} psychiatric"
-    + (
-        f" ({facts.n_links} links; one old address matches two new CCNs)"
-        if facts.n_links != facts.n_relinked
-        else ""
-    )
-    + f". {facts.n_relinked_usable_2025} of them have a usable 2025 score under "
-    f"the new CCN, so they are counted in @tbl-groups once as lost and once as "
-    f"gained. The linkage is descriptive. The plan matches on CCN exactly and "
-    f"the analysis set does not change."
+    f"from the 2025 file, {facts.n_address_matches:,} share a street address and "
+    f"ZIP code with a different CCN in the 2026 release, and "
+    f"{facts.n_to_new_ccn:,} of those share it with a CCN that did not exist in "
+    f"2019. For {facts.n_to_new_conversion:,} of these the new CCN is a critical "
+    f"access hospital ({facts.n_to_new_critical_access}) or a Rural Emergency "
+    f"Hospital ({facts.n_to_new_rural_emergency}), which is what a conversion "
+    f"looks like. The other {n_other_new} are acute-care or psychiatric CCNs at "
+    f"the same address, which may be a different facility on the same campus. "
+    f"{facts.n_new_ccn_gained} of the new CCNs have a usable 2025 score but none "
+    f"for 2019, so the same address appears in @tbl-groups once as lost and "
+    f"once as gained. The linkage is descriptive: the plan matches on CCN "
+    f"exactly, and the analysis set does not change."
 )
 ```
 
@@ -317,15 +324,24 @@ Markdown(
 
 ### Extreme values
 
-No usable score is capped or removed. @tbl-extremes lists the largest values in any year so a reader can see them.
+No usable score is capped or removed. @tbl-largest-changes lists the five largest changes $|d_i|$, as the plan specifies, and @tbl-extremes the five largest scores in any year, so a reader can see both.
+
+```{python}
+#| label: tbl-largest-changes
+#| tbl-cap: "The five matched hospitals with the largest |d_i| (identifiers omitted). 'charts' is the number of abstracted cases behind each score."
+changes_top = largest_changes(matched)
+display_table(changes_top, decimals={"charts 2019": 0, "charts 2025": 0})
+```
 
 ```{python}
 #| label: tbl-extremes
-#| tbl-cap: "The five largest OP-18b values across 2018, 2019 and 2025 (hospital identifiers omitted). 'charts' is the number of abstracted cases behind the score."
+#| tbl-cap: "The five largest OP-18b values across 2018, 2019 and 2025, in any hospital listed in an outcome file (identifiers omitted)."
 extremes = extreme_values(hospitals)
 display_table(
-    extremes.assign(**{"in matched set": extremes["in matched set"].map({True: "yes", False: "no"})}),
-    decimals={"OP-18b (min)": 0, "charts": 0},
+    extremes.assign(
+        **{"in matched set": extremes["in matched set"].map({True: "yes", False: "no"})}
+    ),
+    decimals={"charts": 0},
 )
 ```
 
@@ -335,11 +351,13 @@ display_table(
 top = extremes.iloc[0]
 top_codes = footnote_glossary(codes_in(pd.Series([top["footnotes"]])), crosswalks)
 top_text = "; ".join(top_codes.iloc[:, -1])
+largest_d = changes_top["d (min)"].abs().max()
 Markdown(
-    f"The largest value, {top['OP-18b (min)']:,.0f} minutes in {top['year']}, "
-    f"carries footnote {top['footnotes']} (\"{top_text}\") and is "
-    f"{'in' if top['in matched set'] else 'not in'} the matched set. The next "
-    f"largest is {extremes.iloc[1]['OP-18b (min)']:.0f} minutes. The bootstrap "
+    f"The largest change in the matched set is {largest_d:.1f} minutes in absolute "
+    f"value. The largest score anywhere, {top['OP-18b (min)']:,.1f} minutes in "
+    f"{top['year']}, carries footnote {top['footnotes']} (\"{top_text}\") and is "
+    f"{'in' if top['in matched set'] else 'not in'} the matched set; the next "
+    f"largest is {extremes.iloc[1]['OP-18b (min)']:.1f} minutes. The analysis "
     f"targets a median, which a few extreme hospitals cannot move far."
 )
 ```
