@@ -10,7 +10,7 @@
 - **Benchmark, not a ranking.** A hospital's expected 2025 time given its 2019 time is about 21.6 + 0.96 × its 2019 time; out of sample, 80% of hospitals landed within −32.8 to +37.3 minutes of that value, a band about 48 minutes wide for the fastest fifth of hospitals and 94 for the slowest. It is a rough reference for one hospital and should not be used to rank hospitals.
 - **Limits.** These are hospitals that kept reporting, the data say nothing about why times changed, and OP-18b leaves out admitted patients and the boarding that affects them.
 
-**Report:** [`docs/report/analysis.html`](docs/report/analysis.html), one self-contained file that opens offline (download it and open it in a browser, or view it on GitHub Pages once Pages serves the `docs/` folder). The analysis was pre-specified before any change score was computed: see [`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), the git tag [`plan-v1`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v1), and the plan's log of deviations.
+**Report:** [read it online](https://naalu.github.io/cms-ed-visit-time-2019-2025/report/analysis.html), or open [`docs/report/analysis.html`](docs/report/analysis.html), one self-contained file that also works offline. The analysis was pre-specified before any change score was computed: see [`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), the git tag [`plan-v1`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v1), and the plan's log of deviations.
 
 STA 556 final project (Data Science Workflows, Northern Arizona University, Fall 2026).
 
@@ -85,6 +85,14 @@ The estimand is the median of each hospital's own change, d = 2025 − 2019. Its
 ## Tests and CI
 
 `uv run pytest` runs about 180 tests in under 10 seconds. Expected values are worked out by hand or from theory before the code runs against them: exact enumeration for the permutation test, the closed-form plug-in SE for the bootstrap, exact binomial tables for the sign-test interval, and small hand-built hospital tables for every data rule. GitHub Actions runs Ruff (lint and format), mypy and pytest on every push, then renders the report from scratch and fails if any figure or the analysis table changes.
+
+## How this project was built
+
+I built this project with Claude, Anthropic's AI assistant, used as an agent with file, shell, and web access. Claude carried out much of the hands-on work: researching candidate datasets, drafting the analysis plan, writing code, tests, and figures, and drafting the report text. I set the direction and made the decisions: the scope and question, the practical thresholds, the analysis plan (fixed before any results were computed), and the project's working standards. Claude also ran independent AI reviews of the code and report at several checkpoints, which caught and helped correct several errors. I reviewed all code, documentation, and the report before pushing to GitHub, and I am responsible for the submission. The commits are under my name, and the history was produced over a few long working sessions.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The CMS data in `data/` are a U.S. government work in the public domain and are not covered by the license.
 
 ---
 

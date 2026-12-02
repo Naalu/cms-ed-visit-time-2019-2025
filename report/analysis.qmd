@@ -1101,6 +1101,10 @@ The test suite (`uv run pytest`) checks the statistics against known answers and
 
 # Appendix {.appendix}
 
+## How this project was built
+
+I built this project with Claude, Anthropic's AI assistant, used as an agent with file, shell, and web access. Claude carried out much of the hands-on work: researching candidate datasets, drafting the analysis plan, writing code, tests, and figures, and drafting the report text. I set the direction and made the decisions: the scope and question, the practical thresholds, the analysis plan (fixed before any results were computed), and the project's working standards. Claude also ran independent AI reviews of the code and report at several checkpoints, which caught and helped correct several errors. I reviewed all code, documentation, and the report before pushing to GitHub, and I am responsible for the submission. The commits are under my name, and the history was produced over a few long working sessions.
+
 ```{python}
 #| label: tbl-attrition-detail
 #| tbl-cap: "Attrition by CMS footnote codes. '-' means no code applies. Code meanings are in @tbl-footnotes."
