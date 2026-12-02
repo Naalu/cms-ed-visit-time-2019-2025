@@ -6,8 +6,8 @@
 
 - **Size.** Well past a 5-minute change treated as negligible, and right at a 15-minute benchmark for a meaningful operational change. Both thresholds were fixed before any change was computed.
 - **Breadth.** 64.6% of hospitals got slower by more than 5 minutes. Low-volume EDs changed least (median +10 minutes, against +19 to +21 in the other tiers).
-- **Check.** The same pipeline gives +2.0 minutes for the single year from 2018 to 2019. Two time points cannot say whether the 2019 to 2025 change came gradually or all at once.
-- **Benchmark, not a ranking.** A hospital's expected 2025 time given its 2019 time is about 21.6 + 0.96 × its 2019 time; out of sample, 80% of hospitals landed within −32.8 to +37.3 minutes of that value. It is a rough reference for one hospital and should not be used to rank hospitals.
+- **Checks.** Resampling whole states instead of hospitals widens the interval to 12.0 to 17.5 minutes, with the same reading. The same pipeline gives +2.0 minutes for the single year from 2018 to 2019. Two time points cannot say whether the 2019 to 2025 change came gradually or all at once.
+- **Benchmark, not a ranking.** A hospital's expected 2025 time given its 2019 time is about 21.6 + 0.96 × its 2019 time; out of sample, 80% of hospitals landed within −32.8 to +37.3 minutes of that value, a band about 48 minutes wide for the fastest fifth of hospitals and 94 for the slowest. It is a rough reference for one hospital and should not be used to rank hospitals.
 - **Limits.** These are hospitals that kept reporting, the data say nothing about why times changed, and OP-18b leaves out admitted patients and the boarding that affects them.
 
 **Report:** [`docs/report/analysis.html`](docs/report/analysis.html), one self-contained file that opens offline (download it and open it in a browser, or view it on GitHub Pages once Pages serves the `docs/` folder). The analysis was pre-specified before any change score was computed: see [`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), the git tag [`plan-v1`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v1), and the plan's log of deviations.

@@ -142,6 +142,11 @@ Everything above this heading is unchanged since the tag `plan-v1`. Changes and 
 2. A descriptive address-and-ZIP linkage of lost hospitals to CCNs that appeared after 2019, to explain attrition. The analysis set still matches on CCN exactly.
 3. Exploratory bootstrap intervals for median(d) within each 2018 tier, shown in the communication figure, with no p-values.
 4. A table of the largest scores in any year, beside the plan's five largest |d_i|.
+5. A bootstrap of median(d) that resamples whole states, to put a number on the clustering caveat. It widens the interval but does not change its reading against the thresholds.
+6. In the prediction analysis, an interval for MAE(B0) − MAE(B1) beside the two the plan lists, and an 80% band within each 2019 quintile beside the overall band.
+7. Two teaching animations (bootstrap and permutation), each with its own random stream, so they cannot change a reported number.
+
+**Clarification on the slope interval.** The plan says fitted models are held fixed for the state-resampled intervals. That holds for the MAE differences. An interval for the slope b needs a refit on each draw of states, so the slope interval refits M1 on every draw.
 
 **Corrected during the analysis** (the report now follows the plan)
 
