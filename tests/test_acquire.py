@@ -451,3 +451,55 @@ def test_extensions_flag_uses_its_own_releases_and_folder(
     # Without the flag, the graded releases and folder are untouched.
     assert source.snapshots == DataSourceConfig().snapshots
     assert config.raw_dir == AnalysisConfig().raw_dir
+
+
+class ListingWithNewerRelease(FakeSession):
+    """A listing with the newest release used, one older and one newer."""
+
+    def get(self, url: str, timeout: float, stream: bool = False) -> FakeResponse:
+        if url.endswith("/relative"):
+            return FakeResponse(
+                payload={
+                    "data": [
+                        {
+                            "type": "theme",
+                            "date": day,
+                            "url": f"/files/hospitals_{day}.zip",
+                            "size": "2000000",
+                        }
+                        for day in ("2026-09-30", "2026-11-12", "2027-02-24")
+                    ]
+                }
+            )
+        raise AssertionError(f"--list-new must not request {url}")
+
+
+def test_newer_releases_lists_only_releases_after_the_newest_used(
+    tmp_path: Path,
+) -> None:
+    from src.acquire import NEW_RELEASE_RULE, new_release_report, newer_releases
+    from src.config import DEFAULT_SNAPSHOTS, EXTENSION_SNAPSHOTS
+
+    client = _client(tmp_path, ListingWithNewerRelease(b""))
+    used = (*DEFAULT_SNAPSHOTS, *EXTENSION_SNAPSHOTS)
+    newer = newer_releases(client.list_archives(), used)
+    assert [entry.name for entry in newer] == ["hospitals_2027-02-24.zip"]
+    lines = new_release_report(client)
+    assert lines == [
+        "Newest release used: 2026-11-12",
+        "Newer: hospitals_2027-02-24.zip (2.0 MB)",
+        NEW_RELEASE_RULE,
+    ]
+    # Nothing was downloaded: the fake raises on any other request.
+    assert not (tmp_path / "cache").exists()
+
+
+def test_new_release_report_says_when_nothing_is_newer(
+    fake_archive: Path, tmp_path: Path
+) -> None:
+    from src.acquire import new_release_report
+
+    lines = new_release_report(
+        _client(tmp_path, FakeSession(fake_archive.read_bytes()))
+    )
+    assert lines[1] == "No newer release is listed."

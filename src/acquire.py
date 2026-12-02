@@ -5,6 +5,7 @@ Usage (from the repository root)::
     uv run python -m src.acquire               # rebuild and verify against the manifest
     uv run python -m src.acquire --update      # accept changed files and rewrite it
     uv run python -m src.acquire --extensions  # the same for the plan-v2 releases
+    uv run python -m src.acquire --list-new    # list releases newer than any used
 
 The analysis never calls this module. The report reads only the committed
 extracts, so rendering is offline and reproducible. This module exists so a
@@ -38,6 +39,7 @@ import re
 import shutil
 import tempfile
 import zipfile
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -47,6 +49,7 @@ from typing import Any, Self
 import requests
 
 from src.config import (
+    DEFAULT_SNAPSHOTS,
     EXTENSION_SNAPSHOTS,
     AnalysisConfig,
     DataSourceConfig,
@@ -653,6 +656,41 @@ def acquire_all(
     return records
 
 
+NEW_RELEASE_RULE = (
+    "A new release never triggers re-analysis: analyzing one requires a new, "
+    "tagged plan section first (ANALYSIS_PLAN.md, plan-v2, E4)."
+)
+
+
+def newer_releases(
+    listing: Mapping[str, ArchiveEntry], used: Iterable[SnapshotSpec]
+) -> list[ArchiveEntry]:
+    """Return listed releases dated after the newest release the project uses.
+
+    Only the archive listing is read; nothing is downloaded. The listing
+    cannot say which calendar year a release covers (that needs the zip),
+    so the result is a prompt to look, not a decision.
+    """
+    newest = max(spec.release_date for spec in used)
+    return sorted(
+        (entry for entry in listing.values() if entry.release_date > newest),
+        key=lambda entry: entry.release_date,
+    )
+
+
+def new_release_report(client: CmsArchiveClient) -> list[str]:
+    """Lines printed by ``--list-new``."""
+    used = (*DEFAULT_SNAPSHOTS, *EXTENSION_SNAPSHOTS)
+    newest = max(spec.release_date for spec in used)
+    entries = newer_releases(client.list_archives(), used)
+    lines = [f"Newest release used: {newest.isoformat()}"]
+    if entries:
+        lines += [f"Newer: {e.name} ({e.size_bytes / 1e6:.1f} MB)" for e in entries]
+    else:
+        lines.append("No newer release is listed.")
+    return [*lines, NEW_RELEASE_RULE]
+
+
 def main(argv: list[str] | None = None) -> None:
     """Command-line entry point: ``uv run python -m src.acquire [--update]``."""
     parser = argparse.ArgumentParser(
@@ -671,9 +709,18 @@ def main(argv: list[str] | None = None) -> None:
             "the graded releases in data/raw/"
         ),
     )
+    parser.add_argument(
+        "--list-new",
+        action="store_true",
+        help="only list CMS releases newer than any the project uses (no download)",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     source, config = DataSourceConfig(), AnalysisConfig()
+    if args.list_new:
+        with CmsArchiveClient(source, config.cache_dir) as client:
+            print("\n".join(new_release_report(client)))
+        return
     if args.extensions:
         # Own folder and manifest: the graded manifest is never rewritten.
         source = DataSourceConfig(snapshots=EXTENSION_SNAPSHOTS)
