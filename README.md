@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Naalu/cms-ed-visit-time-2019-2025/actions/workflows/ci.yml/badge.svg)](https://github.com/Naalu/cms-ed-visit-time-2019-2025/actions/workflows/ci.yml)
 
+> **Graded work and later additions.** This repository is my STA 556 final project (Data Science Workflows, Northern Arizona University, Fall 2026). The submission is preserved exactly at the git tag [`resubmitted`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/resubmitted), and everything from here down to "After the course" describes it. The section "After the course" and the files it lists were added after submission. CI fails if the graded report source, analysis table, figures, animations or raw data differ from the `resubmitted` tag.
+
 **At the 3,787 hospitals that reported CMS measure OP-18b in both 2019 and 2025, the typical hospital's median emergency-department visit for patients treated and sent home was 15.0 minutes longer in 2025 than in 2019 (95% bootstrap interval 14.0 to 16.0), about 11.2% of its 2019 time.**
 
 ![Median change in OP-18b with 95% bootstrap intervals, overall and by 2018 ED volume tier](figures/r3_change_by_tier.png)
@@ -14,8 +16,6 @@
 
 **Report:** [read it online](https://naalu.github.io/cms-ed-visit-time-2019-2025/report/analysis.html), or open [`docs/report/analysis.html`](docs/report/analysis.html), one self-contained file that also works offline. The analysis was pre-specified before any change score was computed: see [`ANALYSIS_PLAN.md`](ANALYSIS_PLAN.md), the git tag [`plan-v1`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v1), and the plan's log of deviations.
 
-STA 556 final project (Data Science Workflows, Northern Arizona University, Fall 2026).
-
 ## After the course: 2018 to 2025
 
 Four post-grade extensions, pre-specified at the [`plan-v2`](https://github.com/Naalu/cms-ed-visit-time-2019-2025/tree/plan-v2) tag and kept apart from the graded analysis, which CI checks is unchanged. They are on their own page: [read it online](https://naalu.github.io/cms-ed-visit-time-2019-2025/report/extensions.html), or open [`docs/report/extensions.html`](docs/report/extensions.html).
@@ -26,6 +26,14 @@ Four post-grade extensions, pre-specified at the [`plan-v2`](https://github.com/
 - **Beyond the hospitals that kept reporting.** Weighting the matched set toward all 4,069 hospitals that reported in 2019 gives the same estimate, +15.0 minutes (14.0 to 16.0).
 - **The interval method.** In a simulation, the percentile bootstrap and the sign-test interval behaved alike. On the whole-minute scores both cover the median more often than 95% of the time.
 - **New releases.** `uv run python -m src.acquire --list-new` lists newer CMS releases without downloading anything; analyzing one would need a new tagged plan section first.
+
+**Added after submission** (none of it is used by the graded report):
+
+- `report/extensions.qmd`, rendered to `docs/report/extensions.html`
+- `src/trajectory.py`, `src/ipw.py`, `src/coverage.py` and `src/extension_plots.py`, with their tests
+- new functions in `src/acquire.py` (`--extensions`, `--list-new`), `src/config.py` (`EXTENSION_SNAPSHOTS`, `ExtensionConfig`) and `src/resample.py` (`bootstrap_rows`, `result_from_replicates`)
+- `data/extensions/` (the 2021 and 2023 extracts and the simulation output) and `figures/extensions/`
+- the plan-v2 section at the end of `ANALYSIS_PLAN.md`, the "Post-grade extensions" section of `DESIGN.md`, and the CI step that guards the graded files
 
 ## Reproduce
 
