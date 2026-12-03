@@ -117,7 +117,7 @@ The estimand is the median of each hospital's own change, d = 2025 − 2019. Its
 
 ## How this project was built
 
-I built this project with Claude, Anthropic's AI assistant, used as an agent with file, shell, and web access. Claude carried out much of the hands-on work: researching candidate datasets, drafting the analysis plan, writing code, tests, and figures, and drafting the report text. I set the direction and made the decisions: the scope and question, the practical thresholds, the analysis plan (fixed before any results were computed), and the project's working standards. Claude also ran independent AI reviews of the code and report at several checkpoints, which caught and helped correct several errors. I reviewed all code, documentation, and the report before pushing to GitHub, and I am responsible for the submission. The commits are under my name, and the history was produced over a few long working sessions.
+I built this project with Claude, Anthropic's AI assistant, used as an agent with file, shell, and web access. Claude carried out much of the hands-on work: researching candidate datasets, drafting the analysis plan, writing code, tests, and figures, and drafting the report text. I set the direction and made the decisions: the scope and question, the practical thresholds, the analysis plan (fixed before any results were computed), and the project's working standards. Claude also ran independent AI reviews of the code and report at several checkpoints, which caught and helped correct several errors. I reviewed all code, documentation, and the report before pushing to GitHub, and I am responsible for the submission. The commits are under my name, and the commit history was produced in two long working sessions.
 
 ## License
 
